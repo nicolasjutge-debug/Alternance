@@ -567,6 +567,7 @@
     <button class="btn ghost" id="restoreBackupBtn">📤 Restaurer une sauvegarde</button>
     <button class="btn ghost" id="mergeBackupBtn">🔀 Fusionner une sauvegarde</button>
     <button class="btn ghost" id="downloadLocalBackupBtn">🗄️ Secours local (avant dernière synchro)</button>
+    <button class="btn ghost" id="rescueBestBtn" title="Cherche dans toutes les copies automatiques de cet appareil et restaure la plus complète">🛟 Récupérer le meilleur secours</button>
     <input type="file" id="restoreFileInput" accept="application/json,.json" style="display:none;">
     <input type="file" id="mergeFileInput" accept="application/json,.json" style="display:none;">
     <button class="btn ghost" id="trashBtn" type="button">🗑️ Corbeille</button>
@@ -1183,33 +1184,60 @@
     return (await r.json()).metadata.id;
   }
   async function syncFromCloud(){ if(syncInFlight) return; syncInFlight = true; try{ await syncFromCloudInner(); } finally { syncInFlight = false; } }
+  /* Fusion sans perte appareil ↔ cloud : « win » prime en cas de conflit, mais tout ce qui n'existe que dans « oth » est conservé
+     (annonces, statuts, suivi, CFA, employeurs, corbeille). Une suppression faite après la dernière modif de « oth » est respectée. */
+  function unionState(win, oth, othModified){
+    const A = x => Array.isArray(x) ? x : [], key = x => x && (x.id || x.nom), tid = t => t && t.item && t.item.id;
+    const gone = new Set(A(win.trash).filter(t => tid(t) && (t.deletedAt||0) > othModified).map(tid));
+    let extra = 0;
+    const uni = (w, o) => { const ks = new Set(A(w).map(key)); const add = A(o).filter(x => key(x) && !ks.has(key(x)) && !gone.has(key(x))); extra += add.length; return [...A(w), ...add]; };
+    const st = { ...(win.itemStates||{}) };
+    Object.keys(oth.itemStates||{}).forEach(k => {
+      const b = oth.itemStates[k]; if(!b || gone.has(k)) return; const a = st[k];
+      if(!a){ st[k] = b; extra++; return; }
+      const ra = AD_RANK[a.status], rb = AD_RANK[b.status], na = (a.notes||'').trim(), nb = (b.notes||'').trim();
+      const pick = (ra!==undefined && rb!==undefined && rb>ra) ? b : a;
+      const notes = na && nb && na!==nb && !na.includes(nb) && !nb.includes(na) ? na+'\n'+nb : (na||nb);
+      if(pick!==a || notes!==na){ st[k] = { ...pick, notes }; extra++; }
+    });
+    let sv = win.suivi;
+    if(Array.isArray(oth.suivi)){
+      if(!Array.isArray(sv)){ sv = oth.suivi; extra++; }
+      else {
+        const prog = c => (c.h ? c.h.length*10 : 0) + [c.d,c.r1,c.r2,c.r3].filter(v => v && v!=='x').length + (c.s && c.s!=='À ENVOYER' ? 1 : 0), by = new Map(sv.map(c => [c.id,c]));
+        sv = [...sv]; oth.suivi.forEach(c => { if(!c || !c.id) return; const m = by.get(c.id); if(!m){ sv.push(c); extra++; } else if(prog(c) > prog(m)){ sv[sv.indexOf(m)] = c; extra++; } });
+      }
+    }
+    const tIds = new Set(A(win.trash).map(tid));
+    return { extra, state:{ itemStates:st, customListings:uni(win.customListings, oth.customListings), customCfa:uni(win.customCfa, oth.customCfa), customEmployeurs:uni(win.customEmployeurs, oth.customEmployeurs), suivi:sv,
+      hiddenIds:[...new Set([...A(win.hiddenIds), ...A(oth.hiddenIds)])], trash:[...A(win.trash), ...A(oth.trash).filter(t => tid(t) && !tIds.has(tid(t)))].slice(0, TRASH_CAP*2), lastScanDate: win.lastScanDate || oth.lastScanDate || null } };
+  }
   async function syncFromCloudInner(){
     if(!syncCfg || !syncCfg.apiKey || !syncCfg.binId) return;
     setSyncStatus('loading', 'Récupération des données cloud…');
-    let localModified = 0;
-    try{ const res = await safeStorageGet(STORAGE_KEY); if(res && res.value){ localModified = JSON.parse(res.value).lastModified || 0; } }catch(e){}
+    const readLocalModified = async () => { try{ const res = await safeStorageGet(STORAGE_KEY); if(res && res.value) return JSON.parse(res.value).lastModified || 0; }catch(e){} return 0; };
+    let localModified = await readLocalModified();
     const result = await cloudFetch();
     if(!result.ok){
       setSyncStatus('err', result.message ? `⚠️ JSONBin (HTTP ${result.status}) : ${result.message}` : '⚠️ JSONBin injoignable — données locales affichées');
       return;
     }
+    localModified = Math.max(localModified, await readLocalModified());      // une sauvegarde locale (scan en cours…) a pu avoir lieu pendant l'attente réseau
     const cloud = result.data; cloudReady = true;
     const cScore = stateScore(cloud), poorUntouched = localPoor && !userTouched;
-    if((cloud.lastModified || 0) > localModified || (poorUntouched && cScore>0)){      // appareil vide + cloud rempli : on récupère le cloud
-      itemStates       = cloud.itemStates       || {};
-      customListings   = cloud.customListings   || [];
-      customCfa        = cloud.customCfa        || [];
-      customEmployeurs = cloud.customEmployeurs || [];
-      suivi            = Array.isArray(cloud.suivi) ? cloud.suivi : suivi;
-      hiddenIds        = cloud.hiddenIds        || [];
-      trash            = cloud.trash            || [];
-      lastScanDate     = cloud.lastScanDate     || null;
-      await safeStorageSet(STORAGE_KEY, JSON.stringify({ itemStates, customListings, customCfa, customEmployeurs, suivi, hiddenIds, trash, lastScanDate, lastModified: cloud.lastModified }));
+    const cloudNewer = (cloud.lastModified || 0) > localModified || (poorUntouched && cScore>0);   // appareil vide + cloud rempli : on récupère le cloud
+    const cur = { itemStates, customListings, customCfa, customEmployeurs, suivi, hiddenIds, trash, lastScanDate };   // état EN MÉMOIRE à cet instant
+    const u = cloudNewer ? unionState(cloud, cur, localModified) : unionState(cur, cloud, cloud.lastModified || 0);
+    if(cloudNewer || u.extra){
+      const s = u.state;
+      itemStates = s.itemStates; customListings = s.customListings; customCfa = s.customCfa; customEmployeurs = s.customEmployeurs;
+      suivi = Array.isArray(s.suivi) ? s.suivi : suivi; hiddenIds = s.hiddenIds; trash = s.trash; lastScanDate = s.lastScanDate;
+      if(cloudNewer && !u.extra) await safeStorageSet(STORAGE_KEY, JSON.stringify({ ...s, lastModified: cloud.lastModified }));
+      else await persistState();      // les deux côtés apportent quelque chose : sauvegarde locale + renvoi vers le cloud, rien n'est perdu
       renderAll(); updateScanHead(); updateTrashBadge();
-      setSyncStatus('ok', '☁️ Données cloud plus récentes — dossier mis à jour');
+      setSyncStatus('ok', u.extra ? '☁️ Cloud et appareil fusionnés — rien n’a été perdu' : '☁️ Données cloud plus récentes — dossier mis à jour');
     } else {
       setSyncStatus('ok', '☁️ Synchronisé (données locales déjà à jour)');
-      // Pousser local → cloud si local est plus récent
       if(localModified > (cloud.lastModified || 0) && !(cScore>0 && poorUntouched)) cloudPush();   // jamais un dossier plus pauvre par-dessus un cloud plus riche
     }
   }
@@ -1330,7 +1358,7 @@
         customEmployeurs = parsed.customEmployeurs || [];
         suivi = Array.isArray(parsed.suivi) ? parsed.suivi : null;
         hiddenIds = parsed.hiddenIds || [];
-        trash = parsed.trash || [];
+        trash = parsed.trash || []; trash.forEach(t => { if(t && t.item) cleanListing(t.item); });
         lastScanDate = parsed.lastScanDate || null;
         // Filet de sécurité : copie du dossier tel que chargé au démarrage, jamais retouchée pendant
         // la session. Si un pépin vide ou corrompt la sauvegarde principale plus tard, cette copie
@@ -1380,7 +1408,24 @@
   }
 
   /* ============ RENDER ============ */
-  function allListings(){
+  /* Le modèle du scan peut renvoyer un nombre, un tableau, null… dans un champ texte (date, missions, lieu…). Une seule annonce ainsi enregistrée
+   faisait planter le tri, donc l'affichage — et au rechargement l'appli retombait sur ses 16 annonces de base (« tout a disparu »). On normalise. */
+const CLEAN_OK = new WeakSet();
+function cleanListing(x){
+  if(!x || typeof x!=='object' || CLEAN_OK.has(x)) return x;
+  const txt = (v, sep) => v==null ? '' : Array.isArray(v) ? v.map(e=>txt(e,sep)).filter(Boolean).join(sep||', ') : typeof v==='object' ? Object.values(v).map(e=>txt(e,sep)).filter(Boolean).join(sep||', ') : String(v);
+  ['poste','option','entreprise','cfa','lieu','niveau','salaire','datePublication','echeance','debut','secteur','cycle','niveauCible'].forEach(k => { if(typeof x[k]!=='string') x[k] = txt(x[k]); });
+  if(typeof x.missions!=='string') x.missions = txt(x.missions, '\n');
+  if(typeof x.lien!=='string' || !x.lien) x.lien = txt(x.lien) || '#';
+  ['email','telephone'].forEach(k => { if(x[k]!=null && typeof x[k]!=='string') x[k] = txt(x[k]) || null; });
+  if(typeof x.accessibleBac!=='boolean') x.accessibleBac = /^(true|oui|yes|vrai|1)$/i.test(String(x.accessibleBac));
+  if(typeof x.lienConsultable!=='boolean') x.lienConsultable = !/^(false|non|no|faux|0)$/i.test(String(x.lienConsultable));
+  if(typeof x.id!=='string') x.id = x.id!=null ? String(x.id) : 'scan-'+Date.now()+'-'+Math.random().toString(36).slice(2,6);
+  CLEAN_OK.add(x); return x;
+}
+function allListings(){
+  if(customListings.some(x=>!x || typeof x!=='object')) customListings = customListings.filter(x=>x && typeof x==='object');
+  customListings.forEach(cleanListing);
     const editedBaseIds = new Set(customListings.filter(x=>x._editedBase).map(x=>x.id));
     const base = BASE_LISTINGS.filter(x=>!editedBaseIds.has(x.id) && !hiddenIds.includes(x.id));
     const custom = customListings.filter(x=>!hiddenIds.includes(x.id));
@@ -1461,7 +1506,7 @@
   function closeTrashModal(){
     document.getElementById('trashModalOverlay').classList.remove('open');
   }
-  function renderTrashModal(){
+  function renderTrashModal(){ trash.forEach(t => { if(t && t.item) cleanListing(t.item); });
     const list = document.getElementById('trashList');
     if(trash.length===0){
       list.innerHTML = `<div style="padding:24px 0;text-align:center;color:var(--text-faint);font-size:13px;">La corbeille est vide.</div>`;
@@ -1576,9 +1621,9 @@
     const mode = document.getElementById('sortSelect').value;
     const arr = [...items];
     if(mode==='date-desc'){
-      arr.sort((a,b)=> (b.datePublication||'').localeCompare(a.datePublication||''));
+      arr.sort((a,b)=> String(b.datePublication||'').localeCompare(String(a.datePublication||'')));
     } else if(mode==='ville'){
-      arr.sort((a,b)=> (a.lieu||'').localeCompare(b.lieu||''));
+      arr.sort((a,b)=> String(a.lieu||'').localeCompare(String(b.lieu||'')));
     } else if(mode==='statut'){
       arr.sort((a,b)=> STATUS.findIndex(s=>s.v===getState(a.id).status) - STATUS.findIndex(s=>s.v===getState(b.id).status));
     }
@@ -1837,7 +1882,7 @@
     }
   }
 
-  function renderAll(){ try{ renderSuivi(); }catch(e){ console.error(e); } populatePartnerFilter(); renderStats(); renderGrid(); renderCfa(); renderMap(); }
+  function renderAll(){ [renderSuivi, populatePartnerFilter, renderStats, renderGrid, renderCfa, renderMap].forEach(f => { try{ f(); }catch(e){ console.error('Affichage partiel — '+f.name, e); } }); }
 
   /* ============ TERMINAL TYPE EFFECT ============ */
   function typeTerminal(){
@@ -2498,7 +2543,7 @@
           consecutiveRateLimitHits = 0; // reset : cet appel a réussi
           succeededCount++;
           if(g.sub) subDone.add(g.label+'|'+g.sub);
-          const found = extractJsonArray(text);
+          const found = extractJsonArray(text).map(it => (it && typeof it==='object') ? cleanListing({ ...it }) : it);
 
           found.forEach(it=>{
             if(!it || !it.poste || !it.entreprise) return;
@@ -3153,6 +3198,27 @@ Réponds uniquement en JSON, tableau d'objets avec EXACTEMENT les clés : id (re
     await triggerFileDownload(blob, filename);
   }
 
+  /* Récupération en un geste : compare toutes les copies automatiques de cet appareil et restaure la plus riche (relances faites, statuts…). */
+  async function rescueBestLocal(){
+    const found = [];
+    for(const k of ['_backup','_backup_prev','_backup_poor']){
+      const r = await safeStorageGet(STORAGE_KEY + k); if(!(r && r.value)) continue;
+      try{ const o = JSON.parse(r.value); found.push({ k, o, sc:stateScore(o) }); }catch(e){}
+    }
+    const cur = { itemStates, customListings, customCfa, customEmployeurs, suivi, hiddenIds, trash, lastScanDate };
+    const nSt = o => Object.keys(o||{}).filter(k=>!/^suivi-/.test(k)).length;
+    const curSc = stateScore(cur), rel = o => Array.isArray(o.suivi) ? o.suivi.filter(c=>c && (c.r1||c.r2||c.r3)).length : 0;
+    found.sort((a,b)=>b.sc-a.sc); const best = found[0];
+    if(!best || best.sc <= curSc){ alert('Aucune copie de secours plus complète que ton dossier actuel sur cet appareil (copies trouvées : '+found.length+').'); return; }
+    const d = best.o.lastModified ? new Date(best.o.lastModified).toLocaleString('fr-FR') : 'date inconnue', b = best.o;
+    if(!confirm('Copie de secours du '+d+' :\n• '+rel(b)+' lignes du suivi avec relances faites (actuellement '+rel(cur)+')\n• '+nSt(b.itemStates)+' statuts d’annonces modifiés (actuellement '+nSt(itemStates)+')\n\nRestaurer cette copie ? Elle remplace le dossier actuel de cet appareil.')) return;
+    await safeStorageSet(STORAGE_KEY + '_before_rescue', JSON.stringify({ ...cur, lastModified: Date.now() }));      // l'état d'avant reste récupérable
+    itemStates = b.itemStates || {}; customListings = b.customListings || []; customCfa = b.customCfa || []; customEmployeurs = b.customEmployeurs || [];
+    if(Array.isArray(b.suivi)) suivi = b.suivi; hiddenIds = b.hiddenIds || []; trash = b.trash || []; lastScanDate = b.lastScanDate || null;
+    await persistState(); renderAll(); updateScanHead(); updateTrashBadge();
+    alert('✅ Copie de secours restaurée. Télécharge maintenant une sauvegarde (💾) pour la garder en lieu sûr.');
+  }
+
   async function handleRestoreFile(e){
     const file = e.target.files && e.target.files[0];
     e.target.value = ''; // permet de resélectionner le même fichier une prochaine fois
@@ -3228,7 +3294,16 @@ Réponds uniquement en JSON, tableau d'objets avec EXACTEMENT les clés : id (re
     const addedCfa        = mergeById(customCfa,        data.customCfa);
     const addedEmployeurs = mergeById(customEmployeurs, data.customEmployeurs);
 
-    if(Array.isArray(data.suivi)){ ensureSuivi(); const sids = new Set(suivi.map(x=>x.id)); data.suivi.forEach(x=>{ if(x && x.id && !sids.has(x.id)) suivi.push(x); }); }
+    let updatedRows = 0;
+    if(Array.isArray(data.suivi)){
+      ensureSuivi(); const byId = new Map(suivi.map(x=>[x.id,x])), sk = c => [c.s,c.d,c.r1,c.r2,c.r3].map(v=>v||'').join('|'), seedKey = new Map(SUIVI_SEED.map(c=>[c.id, sk(c)]));
+      data.suivi.forEach(x=>{
+        if(!x || !x.id) return; const cur = byId.get(x.id);
+        if(!cur){ suivi.push(x); return; }
+        // ligne déjà présente : on reprend l'avancement fait sur l'autre appareil (relances, statut…) seulement si, ici, la ligne est encore « au départ » ; sinon la ligne d'ici est gardée
+        if(seedKey.has(x.id) && sk(cur)===seedKey.get(x.id) && sk(x)!==sk(cur)){ Object.assign(cur, x); updatedRows++; }
+      });
+    }
     (data.hiddenIds||[]).forEach(id=>{ if(id && !hiddenIds.includes(id)) hiddenIds.push(id); });
 
     // trash a une forme différente ({item:{...}, deletedAt, ...}) : l'id est dans .item.id, pas à la racine.
@@ -3250,6 +3325,7 @@ Réponds uniquement en JSON, tableau d'objets avec EXACTEMENT les clés : id (re
     if(mergedNotes) parts.push(`${mergedNotes} note${mergedNotes>1?'s':''} complétée${mergedNotes>1?'s':''}`);
     if(addedListingsTotal) parts.push(`${addedListingsTotal} annonce${addedListingsTotal>1?'s':''} récupérée${addedListingsTotal>1?'s':''}`);
     if(addedTrash) parts.push(`${addedTrash} élément${addedTrash>1?'s':''} de corbeille récupéré${addedTrash>1?'s':''}`);
+    if(updatedRows) parts.push(`${updatedRows} ligne${updatedRows>1?'s':''} du suivi mise${updatedRows>1?'s':''} à jour (relances/statuts faits sur l’autre appareil)`);
     return parts.length ? parts.join(', ') : null;
   }
 
@@ -3349,6 +3425,7 @@ Réponds uniquement en JSON, tableau d'objets avec EXACTEMENT les clés : id (re
     document.getElementById('restoreBackupBtn').addEventListener('click', triggerRestoreBackup);
     document.getElementById('mergeBackupBtn').addEventListener('click', triggerMergeBackup);
     document.getElementById('downloadLocalBackupBtn').addEventListener('click', downloadLocalBackupSnapshot);
+    document.getElementById('rescueBestBtn').addEventListener('click', rescueBestLocal);
     document.getElementById('restoreFileInput').addEventListener('change', handleRestoreFile);
     document.getElementById('mergeFileInput').addEventListener('change', handleMergeFile);
     document.getElementById('resetBtn').addEventListener('click', resetTracking);
@@ -3512,7 +3589,7 @@ function renderSuivi(){
   ${grpHtml}
   <div class="sv-panel"><h3>À venir (30 jours)</h3>${up.length?up.map(u=>`<div class="sv-line">${frD(u.date)} · <b>${escapeHtml(u.c.o)}</b> — ${u.txt}</div>`).join(''):'<div class="sv-line">Aucune échéance dans les 30 prochains jours.</div>'}</div>
   <div class="sv-tools"><input id="svQ" type="search" placeholder="Rechercher (organisme, e-mail, info)…" value="${escapeHtml(svFilter.q)}"><select id="svSt"><option value="all">Tous les statuts</option>${SV_STATUTS.map(s=>`<option ${svFilter.st===s?'selected':''}>${s}</option>`).join('')}</select>
-  <label class="chk"><input type="checkbox" id="svDue" ${svFilter.due?'checked':''}> Relances dues</label><button class="btn primary" data-sv="add">+ Candidature</button><button class="btn ghost" data-sv="cv">📎 CV</button><button class="btn ghost" data-sv="upd" title="Vide le cache de l’appli installée puis recharge (vos données sont conservées)">🔄 v8</button><button class="btn ghost" data-sv="ads" title="Ajoute aux annonces les entreprises du suivi qui n’y sont pas">↔ Entreprises → annonces</button><button class="btn secondary" data-sv="xlsx">⬇ Excel</button><button class="btn ghost" data-sv="csv">⬇ CSV</button></div>
+  <label class="chk"><input type="checkbox" id="svDue" ${svFilter.due?'checked':''}> Relances dues</label><button class="btn primary" data-sv="add">+ Candidature</button><button class="btn ghost" data-sv="cv">📎 CV</button><button class="btn ghost" data-sv="upd" title="Vide le cache de l’appli installée puis recharge (vos données sont conservées)">🔄 v9</button><button class="btn ghost" data-sv="ads" title="Ajoute aux annonces les entreprises du suivi qui n’y sont pas">↔ Entreprises → annonces</button><button class="btn secondary" data-sv="xlsx">⬇ Excel</button><button class="btn ghost" data-sv="csv">⬇ CSV</button></div>
   <div class="sv-count">${rows.length} / ${tot} candidature(s)</div>
   <div class="sv-scroll"><table class="sv-table"><thead><tr><th>N°</th><th>Organisme</th><th>E-mail</th><th>Statut</th><th>Envoi</th><th>Relances</th><th>Info</th><th></th></tr></thead><tbody>${rows.map(c=>`<tr data-id="${c.id}"><td>${c.n0||''}</td><td><b>${escapeHtml(c.o)}</b></td><td>${c.e?`<a href="mailto:${escapeHtml(c.e)}">${escapeHtml(c.e)}</a>`:'—'}</td>
   <td><select data-sv="st" style="--c:${SV_COL[c.s]||'#888'}">${SV_STATUTS.map(s=>`<option ${c.s===s?'selected':''}>${s}</option>`).join('')}</select></td><td>${frD(c.d)}</td><td class="sv-rel">${chip(c)||'—'}</td><td class="sv-info">${escapeHtml((c.n||'').slice(0,140))}</td><td class="sv-act">${svStage(c)===0&&(!c.e||c.s==='À FAIRE SUR SITE')?'<button data-sv="site" title="Ouvrir le site (texte copié)">🌐</button>':''}${svStage(c)===0?'<button data-sv="done" title="Marquer comme fait">✅</button>':''}${c.h&&c.h.length?'<button data-sv="undo" title="Retour en arrière — '+svUndoLbl(c.h[c.h.length-1])+'">↩️</button>':''}${svStage(c)!==null?'<button data-sv="mail" title="Envoyer / relancer">✉️</button>':''}<button data-sv="edit" title="Modifier">✏️</button><button data-sv="del" title="Supprimer">🗑️</button></td></tr>`).join('')}</tbody></table></div>`;
@@ -3907,7 +3984,7 @@ window.__radar = { getState, svUndoMany, svSyncAdStatus, svGroups, svMarkSent, s
     // 2-3) Config synchro chargée AVANT syncFromCloud() : sinon syncCfg pouvait être encore
     // vide au moment du premier appel, et la synchro au chargement était silencieusement ignorée.
     Promise.all([loadSyncCfg(), loadState()]).then(()=>{
-      renderAll(); updateScanHead(); updateTrashBadge(); syncFromCloud(); svBoot(); showEmptyBanner();
+      [renderAll, updateScanHead, updateTrashBadge, syncFromCloud, svBoot, showEmptyBanner].forEach(f => { try{ f(); }catch(e){ console.error('Démarrage — '+f.name, e); } });
     });
     // 4) Clé API Groq, aussi en tâche de fond.
     loadGroqKey();
