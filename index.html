@@ -235,6 +235,7 @@
   .card.st-entretien{border-left-color:var(--cyan);}
   .card.st-positive{border-left-color:var(--green);}
   .card.st-negative{border-left-color:var(--red-dim);}
+  .card.st-invalide{border-left-color:#d6336c;}
   .card.st-archivee{opacity:.5;}
 
   .card-top{display:flex; justify-content:space-between; align-items:flex-start; gap:8px;}
@@ -899,6 +900,7 @@
     { v:'repérer', l:'À repérer / veille', cls:'st-repérer' },
     { v:'contacter', l:'À contacter', cls:'st-contacter' },
     { v:'envoyee', l:'Candidature envoyée', cls:'st-envoyee' },
+    { v:'invalide', l:'Adresse invalide', cls:'st-invalide' },
     { v:'relance', l:'Relance à faire', cls:'st-relance' },
     { v:'entretien', l:'Entretien', cls:'st-entretien' },
     { v:'positive', l:'Réponse positive', cls:'st-positive' },
@@ -1453,7 +1455,7 @@
     const direct = items.filter(i=>!i.cfa).length;
     const toContact = items.filter(i=>{
       const st = getState(i.id).status;
-      return st==='repérer' || st==='contacter';
+      return st==='repérer' || st==='contacter' || st==='invalide';
     }).length;
     const bar = document.getElementById('statsBar');
     bar.innerHTML = `
@@ -3468,7 +3470,7 @@ function renderSuivi(){
   ${grpHtml}
   <div class="sv-panel"><h3>À venir (30 jours)</h3>${up.length?up.map(u=>`<div class="sv-line">${frD(u.date)} · <b>${escapeHtml(u.c.o)}</b> — ${u.txt}</div>`).join(''):'<div class="sv-line">Aucune échéance dans les 30 prochains jours.</div>'}</div>
   <div class="sv-tools"><input id="svQ" type="search" placeholder="Rechercher (organisme, e-mail, info)…" value="${escapeHtml(svFilter.q)}"><select id="svSt"><option value="all">Tous les statuts</option>${SV_STATUTS.map(s=>`<option ${svFilter.st===s?'selected':''}>${s}</option>`).join('')}</select>
-  <label class="chk"><input type="checkbox" id="svDue" ${svFilter.due?'checked':''}> Relances dues</label><button class="btn primary" data-sv="add">+ Candidature</button><button class="btn ghost" data-sv="cv">📎 CV</button><button class="btn ghost" data-sv="upd" title="Vide le cache de l’appli installée puis recharge (vos données sont conservées)">🔄 v7</button><button class="btn ghost" data-sv="ads" title="Ajoute aux annonces les entreprises du suivi qui n’y sont pas">↔ Entreprises → annonces</button><button class="btn secondary" data-sv="xlsx">⬇ Excel</button><button class="btn ghost" data-sv="csv">⬇ CSV</button></div>
+  <label class="chk"><input type="checkbox" id="svDue" ${svFilter.due?'checked':''}> Relances dues</label><button class="btn primary" data-sv="add">+ Candidature</button><button class="btn ghost" data-sv="cv">📎 CV</button><button class="btn ghost" data-sv="upd" title="Vide le cache de l’appli installée puis recharge (vos données sont conservées)">🔄 v8</button><button class="btn ghost" data-sv="ads" title="Ajoute aux annonces les entreprises du suivi qui n’y sont pas">↔ Entreprises → annonces</button><button class="btn secondary" data-sv="xlsx">⬇ Excel</button><button class="btn ghost" data-sv="csv">⬇ CSV</button></div>
   <div class="sv-count">${rows.length} / ${tot} candidature(s)</div>
   <div class="sv-scroll"><table class="sv-table"><thead><tr><th>N°</th><th>Organisme</th><th>E-mail</th><th>Statut</th><th>Envoi</th><th>Relances</th><th>Info</th><th></th></tr></thead><tbody>${rows.map(c=>`<tr data-id="${c.id}"><td>${c.n0||''}</td><td><b>${escapeHtml(c.o)}</b></td><td>${c.e?`<a href="mailto:${escapeHtml(c.e)}">${escapeHtml(c.e)}</a>`:'—'}</td>
   <td><select data-sv="st" style="--c:${SV_COL[c.s]||'#888'}">${SV_STATUTS.map(s=>`<option ${c.s===s?'selected':''}>${s}</option>`).join('')}</select></td><td>${frD(c.d)}</td><td class="sv-rel">${chip(c)||'—'}</td><td class="sv-info">${escapeHtml((c.n||'').slice(0,140))}</td><td class="sv-act">${svStage(c)===0&&(!c.e||c.s==='À FAIRE SUR SITE')?'<button data-sv="site" title="Ouvrir le site (texte copié)">🌐</button>':''}${svStage(c)===0?'<button data-sv="done" title="Marquer comme fait">✅</button>':''}${c.h&&c.h.length?'<button data-sv="undo" title="Retour en arrière — '+svUndoLbl(c.h[c.h.length-1])+'">↩️</button>':''}${svStage(c)!==null?'<button data-sv="mail" title="Envoyer / relancer">✉️</button>':''}<button data-sv="edit" title="Modifier">✏️</button><button data-sv="del" title="Supprimer">🗑️</button></td></tr>`).join('')}</tbody></table></div>`;
@@ -3544,15 +3546,15 @@ function svSyncAds(){
     const k = empKey(c.o), id = 'suivi-'+c.id;
     if(!k || ids.has(id) || keys.some(x => x===k || (x.length>=5 && k.length>=5 && (x.includes(k) || k.includes(x))))) return;
     customListings.push({ id, ref:null, poste:'Candidature spontanée — alternance BTS SIO SISR', option:'', entreprise:c.o, cfa:CFA_RX.test(nrm(c.o)) ? c.o : '', lieu:'Rennes (35)', niveau:'', accessibleBac:true, salaire:'', datePublication:c.d||todayISO(), echeance:'', debut:'', email:c.e||null, telephone:null, lien:svUrl(c)||'#', lienConsultable:false, secteur:'', cycle:'2027', missions:c.n||'', isImported:true, addedAt:Date.now() });
-    keys.push(k); n++; if(SV_ACTIF.includes(c.s)) itemStates[id] = { status:'envoyee', notes:'' };
+    keys.push(k); n++; { const to = SV_AD_ST[c.s]; if(to) itemStates[id] = { status:to, notes:'' }; }
   });
   if(n) scheduleSave(); return n;
 }
 function svAdsBtn(){ const n = svSyncAds(), t = svTagCfa(); renderAll(); svToast(n||t ? '✅ '+n+' entreprise(s) ajoutée(s) aux annonces'+(t ? ' · '+t+' école(s) étiquetée(s) CFA' : '') : 'Toutes les entreprises du suivi sont déjà dans les annonces.'); }
 /* Statut du suivi → statut des annonces de l'entreprise (lien direct, annonce miroir « suivi-… » ou même employeur) : une candidature envoyée
    quitte la liste des annonces à traiter (« envoyées »). On ne fait que progresser (jamais de rétrogradation, jamais sur une annonce archivée). */
-const SV_AD_ST = { 'ENVOYÉ — OK':'envoyee', 'À L’ÉTUDE':'envoyee', 'ENTRETIEN':'entretien', 'ACCEPTÉ':'positive', 'REFUS':'negative' };
-const AD_RANK = Object.fromEntries(STATUS.map((x,i)=>[x.v,i]));
+const SV_AD_ST = { 'À ENVOYER':'contacter', 'À RENVOYER':'contacter', 'À FAIRE SUR SITE':'contacter', 'ENVOYÉ — OK':'envoyee', 'À L’ÉTUDE':'envoyee', 'ADRESSE INVALIDE':'invalide', 'ENTRETIEN':'entretien', 'ACCEPTÉ':'positive', 'REFUS':'negative' };   // EN VEILLE : l'annonce reste « À repérer / veille »
+const AD_RANK = { 'repérer':0, 'contacter':1, 'invalide':1, 'envoyee':2, 'relance':3, 'entretien':4, 'positive':5, 'negative':6 };   // « adresse invalide » = à retraiter : remplaçable par tout nouveau statut
 function svAdsOf(c){
   const k = empKey(c.o);
   return allListings().filter(a => a.id===c.ad || a.id==='suivi-'+c.id || (k && !ANON_RX.test(nrm(a.entreprise)) && (()=>{ const x = empKey(a.entreprise); return x && (x===k || (x.length>=5 && k.length>=5 && (x.includes(k) || k.includes(x)))); })()));
@@ -3561,7 +3563,8 @@ function svSyncAdStatus(c, rec){
   const to = SV_AD_ST[c.s]; if(!to) return 0; let n = 0; const sn = rec && Array.isArray(c.h) ? c.h[c.h.length-1] : null;
   svAdsOf(c).forEach(a => {
     const cur = getState(a.id), r = AD_RANK[cur.status];
-    if(cur.status==='archivee' || r===undefined || r >= AD_RANK[to]) return;
+    if(cur.status===to || cur.status==='archivee' || r===undefined) return;
+    if(to==='invalide' ? r>3 : (cur.status!=='invalide' && r >= AD_RANK[to])) return;      // « adresse invalide » peut suivre un envoi ; sinon on ne fait que progresser
     itemStates[a.id] = { ...cur, status:to, h:[cur.status, ...(cur.h||[])].slice(0,3) };
     if(sn) (sn.al = sn.al || []).push([a.id, cur.status]);          // pour que « ↩️ » du suivi remette aussi ces annonces comme avant
     n++;
@@ -3842,7 +3845,7 @@ async function svBoot(){
   if(!(ad && ad.value)){ nA = svSyncAds(); await safeStorageSet('sio_suivi_ads_v1','1'); }
   const nT = svTagCfa(); if(nA||nT) scheduleSave(); if(nA) svToast('📥 '+nA+' entreprise(s) du suivi ajoutée(s) aux annonces'); const nU = svUndoAutoAds(); if(nU) svToast('🧹 '+nU+' annonce(s) retirée(s) du suivi : elles y entreront quand Simon aura postulé');
   const li = await safeStorageGet('sio_suivi_deja_v1'); if(!(li && li.value)){ const nL = svAddDejaEnvoyees(); await safeStorageSet('sio_suivi_deja_v1','1'); if(nL) svToast('✅ '+nL+' candidature(s) déjà envoyée(s) ajoutée(s) au suivi'); }
-  const rs = await safeStorageGet('sio_ads_sent_v1'); if(!(rs && rs.value)){ let nS = 0; suivi.forEach(c => { nS += svSyncAdStatus(c); }); await safeStorageSet('sio_ads_sent_v1','1'); if(nS){ scheduleSave(); svToast('📤 '+nS+' annonce(s) déplacée(s) vers « envoyées »'); } }
+  const rs = await safeStorageGet('sio_ads_sent_v2'); if(!(rs && rs.value)){ let nS = 0; suivi.forEach(c => { nS += svSyncAdStatus(c); }); await safeStorageSet('sio_ads_sent_v2','1'); if(nS){ scheduleSave(); svToast('🔄 '+nS+' annonce(s) remise(s) à jour d’après le suivi'); } }
   renderAll();
   const sn = await safeStorageGet('sio_suivi_snooze');
   if(!(sn && sn.value===todayISO())) svPopup(false);
