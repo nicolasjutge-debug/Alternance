@@ -515,10 +515,10 @@
     </select>
     <label class="chk"><input type="checkbox" id="bacOnly"> ⭐ Accessible Bac</label>
     <label class="chk"><input type="checkbox" id="hideArchived" checked> Masquer archivées/pourvues</label>
-    <label class="chk" title="Candidatures déjà envoyées : elles sont suivies dans l’onglet Suivi"><input type="checkbox" id="hideSent" checked> Masquer envoyées</label>
+    <label class="chk" title="Candidatures envoyées et adresses invalides : elles sont suivies dans l’onglet Suivi"><input type="checkbox" id="hideSent" checked> Masquer envoyées / adresses invalides</label>
     <label class="chk" title="ENI · Ynov · AFTEC · ESGI"><input type="checkbox" id="hideEcoles"> 🙈 Masquer les 4 écoles admises</label>
     <button class="btn ghost" id="showArchivedBtn" style="font-size:12.5px;">📦 Voir archivées</button>
-    <button class="btn ghost" id="showSentBtn" style="font-size:12.5px;">📤 Voir envoyées</button>
+    <button class="btn ghost" id="showSentBtn" style="font-size:12.5px;">📤 Voir envoyées / invalides</button>
     <button class="btn primary" id="addBtn">+ Ajouter une annonce</button>
     <button class="btn ghost" id="dedupeBtn" type="button" style="font-size:12.5px;">🧹 Doublons</button>
   </div>
@@ -909,7 +909,8 @@
   ];
   const STATUS_MAP = Object.fromEntries(STATUS.map(s=>[s.v,s]));
   const SENT_ST = ['envoyee','relance','entretien','positive','negative'];   // candidature déjà envoyée : suivie dans l'onglet Suivi, plus dans la liste à traiter
-  function sentBtn(){ const b = document.getElementById('showSentBtn'), cb = document.getElementById('hideSent'); if(!b || !cb) return; const n = allListings().filter(i=>SENT_ST.includes(getState(i.id).status)).length; b.textContent = (cb.checked ? '📤 Voir envoyées' : '📤 Masquer envoyées')+' ('+n+')'; }
+  const OUT_ST = SENT_ST.concat('invalide');   // « adresse invalide » : sortie de la liste du scan, suivie dans l'onglet Suivi (ligne ADRESSE INVALIDE)
+  function sentBtn(){ const b = document.getElementById('showSentBtn'), cb = document.getElementById('hideSent'); if(!b || !cb) return; const n = allListings().filter(i=>OUT_ST.includes(getState(i.id).status)).length; b.textContent = (cb.checked ? '📤 Voir envoyées / invalides' : '📤 Masquer envoyées / invalides')+' ('+n+')'; }
 
   const STORAGE_KEY = 'sio_sisr_rennes_state';
 
@@ -1455,7 +1456,7 @@
     const direct = items.filter(i=>!i.cfa).length;
     const toContact = items.filter(i=>{
       const st = getState(i.id).status;
-      return st==='repérer' || st==='contacter' || st==='invalide';
+      return st==='repérer' || st==='contacter';
     }).length;
     const bar = document.getElementById('statsBar');
     bar.innerHTML = `
@@ -1509,7 +1510,7 @@
 
     if(hideArchived && st==='archivee') return false;
     if(hideEcoles && isEcoleOk(item)) return false;
-    if(hideSent && SENT_ST.includes(st)) return false;
+    if(hideSent && OUT_ST.includes(st)) return false;
     if(bacOnly && !isBacOk(item)) return false;
     if(cycle!=='all' && item.cycle!==cycle) return false;
     if(source==='cfa' && !item.cfa) return false;
