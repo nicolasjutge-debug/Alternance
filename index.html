@@ -567,7 +567,7 @@
     <button class="btn ghost" id="restoreBackupBtn">📤 Restaurer une sauvegarde</button>
     <button class="btn ghost" id="mergeBackupBtn">🔀 Fusionner une sauvegarde</button>
     <button class="btn ghost" id="downloadLocalBackupBtn">🗄️ Secours local (avant dernière synchro)</button>
-    <button class="btn ghost" id="rescueBestBtn" title="Cherche dans toutes les copies automatiques de cet appareil et restaure la plus complète">🛟 Récupérer le meilleur secours</button>
+    <button class="btn ghost" id="autoBkBtn" title="Copies prises automatiquement avant chaque scan, synchro ou restauration">🕘 Copies automatiques</button>     <button class="btn ghost" id="rescueBestBtn" title="Cherche dans toutes les copies automatiques de cet appareil et restaure la plus complète">🛟 Récupérer le meilleur secours</button>
     <input type="file" id="restoreFileInput" accept="application/json,.json" style="display:none;">
     <input type="file" id="mergeFileInput" accept="application/json,.json" style="display:none;">
     <button class="btn ghost" id="trashBtn" type="button">🗑️ Corbeille</button>
@@ -1001,6 +1001,69 @@
       if(!oSObj || sp(parsed) >= sp(oSObj)) await safeStorageSet(STORAGE_KEY + '_backup_suivi', raw);
     }catch(e){}
   }
+  /* ============ SAUVEGARDES AUTOMATIQUES : anneau de copies compressées + garde-fou anti-perte ============ */
+  const AUTO_KEY = STORAGE_KEY + '_auto', AUTO_MAX = 6;
+  const curState = () => ({ itemStates, customListings, customCfa, customEmployeurs, suivi, hiddenIds, trash, lastScanDate, lastModified: Date.now() });
+  const autoMetrics = o => ({
+    ann: (o.customListings||[]).filter(x => x && !/^suivi-/.test(x.id||'')).length,
+    st:  Object.keys(o.itemStates||{}).filter(k => !/^suivi-/.test(k)).length,
+    sv:  (Array.isArray(o.suivi) ? o.suivi : []).filter(c => c && ((c.h && c.h.length) || c.r1 || c.r2 || c.r3 || (c.d && c.s && c.s!=='À ENVOYER'))).length,
+    cfa: (o.customCfa||[]).length, emp: (o.customEmployeurs||[]).length,
+    score: stateScore(o) });
+  async function autoRing(){ try{ const r = await safeStorageGet(AUTO_KEY); const a = r && r.value ? JSON.parse(r.value) : []; return Array.isArray(a) ? a : []; }catch(e){ return []; } }
+  const autoEvict = ring => { const best = ring.reduce((a,b) => b.m.score > a.m.score ? b : a), i = ring.map((e,k)=>k).reverse().find(k => ring[k]!==best); if(i!==undefined) ring.splice(i,1); };   // retire la plus ancienne, jamais la plus riche
+  async function autoBackup(why, o, force){
+    try{
+      o = o || curState(); const m = autoMetrics(o); if(!m.ann && !m.st && !m.sv && !m.cfa) return false;           // dossier vide : rien à sauver
+      const ring = await autoRing(), l = ring[0];
+      if(!force && l && l.m.ann===m.ann && l.m.st===m.st && l.m.sv===m.sv && l.m.cfa===m.cfa && l.m.emp===m.emp && Date.now()-l.t < 10*60000) return false;   // identique à la dernière copie
+      ring.unshift({ t:Date.now(), why, m, w: await compressPayload(o) });
+      while(ring.length > AUTO_MAX) autoEvict(ring);
+      let ok = await safeStorageSet(AUTO_KEY, JSON.stringify(ring));
+      while(!ok && ring.length > 1){ autoEvict(ring); ok = await safeStorageSet(AUTO_KEY, JSON.stringify(ring)); }
+      return ok;
+    }catch(e){ return false; }
+  }
+  const autoTick = async (why, minAge) => { const r = await autoRing(); if(!r[0] || Date.now()-r[0].t > minAge) await autoBackup(why); };
+  /* Après un scan : si quelque chose a disparu (annonces, statuts, avancement du suivi), on fusionne la copie « avant scan » — rien n'est perdu. */
+  async function scanGuard(before){
+    try{
+      const n = autoMetrics(curState()); if(n.ann >= before.ann && n.st >= before.st && n.sv >= before.sv && n.cfa >= before.cfa && n.emp >= before.emp) return;
+      const e = (await autoRing()).find(x => x.why==='avant scan'); if(!e) return;
+      const msg = await mergeStateData(await decompressPayload(e.w));
+      alert('⚠️ Le scan a fait disparaître des éléments : ils ont été restaurés automatiquement'+(msg ? ' ('+msg+')' : '')+'.\n\nLa copie « avant scan » reste dans 🕘 Copies automatiques.');
+    }catch(e){}
+  }
+  async function scanLive(mode = 'targeted', isAuto = false){
+    if(scanCooldownUntil > Date.now()) return scanLiveCore(mode, isAuto);           // refus immédiat (limite Groq) : rien ne change
+    await autoBackup('avant scan', null, true); const before = autoMetrics(curState());
+    try{ return await scanLiveCore(mode, isAuto); } finally { await scanGuard(before); }
+  }
+  const abDate = t => new Date(t).toLocaleString('fr-FR', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
+  async function openAutoBackups(){
+    const ring = await autoRing(); let ov = document.getElementById('autoBkOv');
+    if(!ov){ ov = document.createElement('div'); ov.id = 'autoBkOv'; ov.className = 'sv-ov'; document.body.appendChild(ov); ov.addEventListener('click', onAutoBkClick); }
+    ov.innerHTML = '<div class="sv-box"><h2>🕘 Copies automatiques</h2><div class="sv-body"><div class="sv-note">Prises avant chaque scan, synchro, restauration ou baisse du dossier, puis à l’ouverture et à la fermeture. « Fusionner » ajoute ce qui manque sans rien supprimer ; « Remplacer » revient exactement à cette copie (le dossier actuel est copié avant).</div>'
+      + (ring.length ? ring.map((e,i) => '<div class="sv-item" style="margin:8px 0"><b>'+abDate(e.t)+'</b> — '+escapeHtml(e.why)+'<br><span class="sv-note">'+e.m.ann+' annonces · '+e.m.st+' statuts · '+e.m.sv+' lignes de suivi avancées</span><br><button class="btn ghost" data-ab="merge" data-i="'+i+'">Fusionner</button> <button class="btn ghost" data-ab="replace" data-i="'+i+'">Remplacer</button></div>').join('') : '<p>Aucune copie pour l’instant.</p>')
+      + '</div><div class="sv-foot"><button class="btn ghost" data-ab="now">Sauvegarder maintenant</button><button class="btn secondary" data-ab="close">Fermer</button></div></div>';
+    ov.classList.add('open');
+  }
+  async function onAutoBkClick(e){
+    const t = e.target.closest('[data-ab]'), ov = document.getElementById('autoBkOv');
+    if(!t){ if(e.target===ov) ov.classList.remove('open'); return; }
+    const act = t.dataset.ab; if(act==='close'){ ov.classList.remove('open'); return; }
+    if(act==='now'){ await autoBackup('manuelle', null, true); await openAutoBackups(); return; }
+    const en = (await autoRing())[+t.dataset.i]; if(!en) return; const data = await decompressPayload(en.w);
+    if(act==='merge'){ const m = await mergeStateData(data); alert(m ? '✅ Récupéré : '+m : 'Rien de nouveau : cette copie ne contient rien de plus que ton dossier actuel.'); return; }
+    if(act==='replace'){
+      if(!confirm('Remplacer le dossier actuel par la copie du '+abDate(en.t)+' ?\n\nUne copie du dossier actuel est faite juste avant.')) return;
+      await autoBackup('avant remplacement', null, true);
+      itemStates = data.itemStates || {}; customListings = data.customListings || []; customCfa = data.customCfa || []; customEmployeurs = data.customEmployeurs || [];
+      if(Array.isArray(data.suivi)) suivi = data.suivi; hiddenIds = data.hiddenIds || []; trash = data.trash || []; lastScanDate = data.lastScanDate || null;
+      await persistState(); renderAll(); updateScanHead(); updateTrashBadge(); ov.classList.remove('open'); alert('✅ Copie du '+abDate(en.t)+' restaurée.');
+    }
+  }
+
   function showEmptyBanner(){
     if(!localWasEmpty || syncCfg || document.getElementById('emptyBanner')) return;
     const b = document.createElement('div'); b.id = 'emptyBanner'; b.className = 'sv-empty';
@@ -1235,6 +1298,7 @@
     const cur = { itemStates, customListings, customCfa, customEmployeurs, suivi, hiddenIds, trash, lastScanDate };   // état EN MÉMOIRE à cet instant
     const u = cloudNewer ? unionState(cloud, cur, localModified) : unionState(cur, cloud, cloud.lastModified || 0);
     if(cloudNewer || u.extra){
+      await autoBackup('avant synchro cloud');
       const s = u.state;
       itemStates = s.itemStates; customListings = s.customListings; customCfa = s.customCfa; customEmployeurs = s.customEmployeurs;
       suivi = Array.isArray(s.suivi) ? s.suivi : suivi; hiddenIds = s.hiddenIds; trash = s.trash; lastScanDate = s.lastScanDate;
@@ -1393,6 +1457,7 @@
 
   async function persistState(){
     const payload = { itemStates, customListings, customCfa, customEmployeurs, suivi, hiddenIds, trash, lastScanDate, lastModified: Date.now() };
+    try{ const pv = await safeStorageGet(STORAGE_KEY); if(pv && pv.value){ const po = JSON.parse(pv.value); if(stateScore(payload) < stateScore(po) * 0.9) await autoBackup('avant baisse du dossier', po, true); } }catch(e){}   // jamais écraser en silence un dossier plus riche
     const ok = await safeStorageSet(STORAGE_KEY, JSON.stringify(payload));
     if(ok) flashSaved();
     // Push cloud avec debounce (2s après la sauvegarde locale)
@@ -2413,7 +2478,7 @@ function allListings(){
     }
   }
 
-  async function scanLive(mode = 'targeted', isAuto = false){
+  async function scanLiveCore(mode = 'targeted', isAuto = false){
     if(scanCooldownUntil > Date.now()){
       const statusEl = document.getElementById('scanStatus');
       statusEl.className = 'scan-status err';
@@ -3212,6 +3277,7 @@ Réponds uniquement en JSON, tableau d'objets avec EXACTEMENT les clés : id (re
       const r = await safeStorageGet(STORAGE_KEY + k); if(!(r && r.value)) continue;
       try{ const o = JSON.parse(r.value); if(o && typeof o==='object') copies.push({ k, o }); }catch(e){}
     }
+    for(const e of await autoRing()){ try{ const o = await decompressPayload(e.w); if(o && typeof o==='object') copies.push({ k:'_auto', o }); }catch(_){} }
     ensureSuivi();
     const sk = c => [c.s,c.d,c.r1,c.r2,c.r3].map(v=>v||'').join('|'), seedKey = new Map(SUIVI_SEED.map(c=>[c.id, sk(c)])), byId = new Map(suivi.map(c=>[c.id,c]));
     const dt = o => o.lastModified ? new Date(o.lastModified).toLocaleString('fr-FR') : 'date inconnue';
@@ -3254,6 +3320,7 @@ Réponds uniquement en JSON, tableau d'objets avec EXACTEMENT les clés : id (re
     }
     const dateStr = data.exportedAt ? new Date(data.exportedAt).toLocaleString('fr-FR') : 'date inconnue';
     if(!confirm(`Restaurer la sauvegarde du ${dateStr} ?\n\nToutes les données actuelles sur cet appareil (statuts, notes, annonces ajoutées) seront remplacées par celles du fichier.`)) return;
+    await autoBackup('avant restauration', null, true);
     itemStates       = data.itemStates       || {};
     customListings   = data.customListings   || [];
     customCfa        = data.customCfa        || [];
@@ -3301,10 +3368,10 @@ Réponds uniquement en JSON, tableau d'objets avec EXACTEMENT les clés : id (re
     });
 
     function mergeById(currentArr, incomingArr){
-      const ids = new Set(currentArr.filter(x=>x&&x.id).map(x=>x.id));
+      const key = x => x && (x.id || x.nom), ids = new Set(currentArr.filter(key).map(key));
       let added = 0;
       (incomingArr||[]).forEach(x=>{
-        if(x && x.id && !ids.has(x.id)){ currentArr.push(x); ids.add(x.id); added++; }
+        if(key(x) && !ids.has(key(x))){ currentArr.push(x); ids.add(key(x)); added++; }
       });
       return added;
     }
@@ -3367,6 +3434,7 @@ Réponds uniquement en JSON, tableau d'objets avec EXACTEMENT les clés : id (re
   /* ============ RESET ============ */
   async function resetTracking(){
     if(!confirm("Réinitialiser tous les statuts et notes ? Les annonces ajoutées manuellement (et celles trouvées par scan, y compris les CFA/employeurs découverts) seront aussi supprimées, les annonces de base supprimées individuellement seront restaurées, et la corbeille sera vidée définitivement. Cette action est irréversible.")) return;
+    await autoBackup('avant réinitialisation', null, true);
     itemStates = {};
     customListings = [];
     customCfa = [];
@@ -3444,6 +3512,7 @@ Réponds uniquement en JSON, tableau d'objets avec EXACTEMENT les clés : id (re
     document.getElementById('mergeBackupBtn').addEventListener('click', triggerMergeBackup);
     document.getElementById('downloadLocalBackupBtn').addEventListener('click', downloadLocalBackupSnapshot);
     document.getElementById('rescueBestBtn').addEventListener('click', rescueBestLocal);
+    document.getElementById('autoBkBtn').addEventListener('click', openAutoBackups);
     document.getElementById('restoreFileInput').addEventListener('change', handleRestoreFile);
     document.getElementById('mergeFileInput').addEventListener('change', handleMergeFile);
     document.getElementById('resetBtn').addEventListener('click', resetTracking);
@@ -3987,7 +4056,7 @@ async function svBoot(){
   const sn = await safeStorageGet('sio_suivi_snooze');
   if(!(sn && sn.value===todayISO())) svPopup(false);
 }
-window.__radar = { getState, svUndoMany, svSyncAdStatus, svGroups, svMarkSent, svPersonal, svStage, svMailto, svMailRow, svMailAd, svMailAct, svOpenMail, svMissions, setMax:n=>{ svMax=n; }, todayISO, allListings, get base(){ return BASE_LISTINGS; }, bacAuto, isBacOk, sameJob, findDup, dedupeExisting, svDue, svNext, svRelances, svList, coreTok, empKey, lvlRank, setView, renderSuivi, svPopup, svCsv, get suivi(){ return suivi; } };
+window.__radar = { autoBackup, autoRing, scanGuard, autoMetrics, curState, openAutoBackups, getState, svUndoMany, svSyncAdStatus, svGroups, svMarkSent, svPersonal, svStage, svMailto, svMailRow, svMailAd, svMailAct, svOpenMail, svMissions, setMax:n=>{ svMax=n; }, todayISO, allListings, get base(){ return BASE_LISTINGS; }, bacAuto, isBacOk, sameJob, findDup, dedupeExisting, svDue, svNext, svRelances, svList, coreTok, empKey, lvlRank, setView, renderSuivi, svPopup, svCsv, get suivi(){ return suivi; } };
 
 
   function init(){
@@ -4006,6 +4075,8 @@ window.__radar = { getState, svUndoMany, svSyncAdStatus, svGroups, svMarkSent, s
     });
     // 4) Clé API Groq, aussi en tâche de fond.
     loadGroqKey();
+    // 5) Sauvegarde automatique : à l'ouverture (si la dernière copie a plus de 6 h) et à la fermeture/mise en arrière-plan (si > 30 min)
+    setTimeout(() => autoTick('ouverture', 6*3600000), 6000); document.addEventListener('visibilitychange', () => { if(document.visibilityState==='hidden') autoTick('fermeture', 30*60000); });
   }
 
   init();
