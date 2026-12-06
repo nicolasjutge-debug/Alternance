@@ -514,8 +514,10 @@
     </select>
     <label class="chk"><input type="checkbox" id="bacOnly"> ⭐ Accessible Bac</label>
     <label class="chk"><input type="checkbox" id="hideArchived" checked> Masquer archivées/pourvues</label>
+    <label class="chk" title="Candidatures déjà envoyées : elles sont suivies dans l’onglet Suivi"><input type="checkbox" id="hideSent" checked> Masquer envoyées</label>
     <label class="chk" title="ENI · Ynov · AFTEC · ESGI"><input type="checkbox" id="hideEcoles"> 🙈 Masquer les 4 écoles admises</label>
     <button class="btn ghost" id="showArchivedBtn" style="font-size:12.5px;">📦 Voir archivées</button>
+    <button class="btn ghost" id="showSentBtn" style="font-size:12.5px;">📤 Voir envoyées</button>
     <button class="btn primary" id="addBtn">+ Ajouter une annonce</button>
     <button class="btn ghost" id="dedupeBtn" type="button" style="font-size:12.5px;">🧹 Doublons</button>
   </div>
@@ -904,6 +906,8 @@
     { v:'archivee', l:'Archivée / pourvue', cls:'st-archivee' }
   ];
   const STATUS_MAP = Object.fromEntries(STATUS.map(s=>[s.v,s]));
+  const SENT_ST = ['envoyee','relance','entretien','positive','negative'];   // candidature déjà envoyée : suivie dans l'onglet Suivi, plus dans la liste à traiter
+  function sentBtn(){ const b = document.getElementById('showSentBtn'), cb = document.getElementById('hideSent'); if(!b || !cb) return; const n = allListings().filter(i=>SENT_ST.includes(getState(i.id).status)).length; b.textContent = (cb.checked ? '📤 Voir envoyées' : '📤 Masquer envoyées')+' ('+n+')'; }
 
   const STORAGE_KEY = 'sio_sisr_rennes_state';
 
@@ -1498,10 +1502,12 @@
     const bacOnly = document.getElementById('bacOnly').checked;
     const hideArchived = document.getElementById('hideArchived').checked;
     const hideEcoles = document.getElementById('hideEcoles').checked;
+    const hideSent = document.getElementById('hideSent').checked;
     const st = getState(item.id).status;
 
     if(hideArchived && st==='archivee') return false;
     if(hideEcoles && isEcoleOk(item)) return false;
+    if(hideSent && SENT_ST.includes(st)) return false;
     if(bacOnly && !isBacOk(item)) return false;
     if(cycle!=='all' && item.cycle!==cycle) return false;
     if(source==='cfa' && !item.cfa) return false;
@@ -1543,7 +1549,7 @@
   }
 
   function renderGrid(){
-    const grid = document.getElementById('grid');
+    const grid = document.getElementById('grid'); sentBtn();
     const all = allListings();
     const items = sortItems(all.filter(matchesFilters));
     const countEl = document.getElementById('resultCount');
@@ -3258,6 +3264,8 @@ Réponds uniquement en JSON, tableau d'objets avec EXACTEMENT les clés : id (re
     document.getElementById('sortSelect').addEventListener('change', renderGrid);
     document.getElementById('bacOnly').addEventListener('change', renderGrid);
     document.getElementById('hideArchived').addEventListener('change', renderGrid);
+    document.getElementById('hideSent').addEventListener('change', renderGrid);
+    document.getElementById('showSentBtn').addEventListener('click', ()=>{ const cb = document.getElementById('hideSent'); cb.checked = !cb.checked; renderGrid(); });
     document.getElementById('hideEcoles').addEventListener('change', ()=>{
       const sf = document.getElementById('sourceFilter');
       if(document.getElementById('hideEcoles').checked && sf.value==='adm') sf.value = 'all';
@@ -3438,7 +3446,7 @@ function svBadges(n){
   if(b){ b.textContent = n || ''; b.style.display = n ? '' : 'none'; }
   if(bell){ bell.textContent = n; $id('svBell').classList.toggle('on', n>0); }
 }
-const svSave = () => { scheduleSave(); renderSuivi(); if($id('svPop').classList.contains('open')) svPopup(true); };
+const svSave = () => { scheduleSave(); renderSuivi(); renderGrid(); renderStats(); if($id('svPop').classList.contains('open')) svPopup(true); };
 
 /* ---------- Tableau de bord ---------- */
 function renderSuivi(){
@@ -3460,7 +3468,7 @@ function renderSuivi(){
   ${grpHtml}
   <div class="sv-panel"><h3>À venir (30 jours)</h3>${up.length?up.map(u=>`<div class="sv-line">${frD(u.date)} · <b>${escapeHtml(u.c.o)}</b> — ${u.txt}</div>`).join(''):'<div class="sv-line">Aucune échéance dans les 30 prochains jours.</div>'}</div>
   <div class="sv-tools"><input id="svQ" type="search" placeholder="Rechercher (organisme, e-mail, info)…" value="${escapeHtml(svFilter.q)}"><select id="svSt"><option value="all">Tous les statuts</option>${SV_STATUTS.map(s=>`<option ${svFilter.st===s?'selected':''}>${s}</option>`).join('')}</select>
-  <label class="chk"><input type="checkbox" id="svDue" ${svFilter.due?'checked':''}> Relances dues</label><button class="btn primary" data-sv="add">+ Candidature</button><button class="btn ghost" data-sv="cv">📎 CV</button><button class="btn ghost" data-sv="upd" title="Vide le cache de l’appli installée puis recharge (vos données sont conservées)">🔄 v6</button><button class="btn ghost" data-sv="ads" title="Ajoute aux annonces les entreprises du suivi qui n’y sont pas">↔ Entreprises → annonces</button><button class="btn secondary" data-sv="xlsx">⬇ Excel</button><button class="btn ghost" data-sv="csv">⬇ CSV</button></div>
+  <label class="chk"><input type="checkbox" id="svDue" ${svFilter.due?'checked':''}> Relances dues</label><button class="btn primary" data-sv="add">+ Candidature</button><button class="btn ghost" data-sv="cv">📎 CV</button><button class="btn ghost" data-sv="upd" title="Vide le cache de l’appli installée puis recharge (vos données sont conservées)">🔄 v7</button><button class="btn ghost" data-sv="ads" title="Ajoute aux annonces les entreprises du suivi qui n’y sont pas">↔ Entreprises → annonces</button><button class="btn secondary" data-sv="xlsx">⬇ Excel</button><button class="btn ghost" data-sv="csv">⬇ CSV</button></div>
   <div class="sv-count">${rows.length} / ${tot} candidature(s)</div>
   <div class="sv-scroll"><table class="sv-table"><thead><tr><th>N°</th><th>Organisme</th><th>E-mail</th><th>Statut</th><th>Envoi</th><th>Relances</th><th>Info</th><th></th></tr></thead><tbody>${rows.map(c=>`<tr data-id="${c.id}"><td>${c.n0||''}</td><td><b>${escapeHtml(c.o)}</b></td><td>${c.e?`<a href="mailto:${escapeHtml(c.e)}">${escapeHtml(c.e)}</a>`:'—'}</td>
   <td><select data-sv="st" style="--c:${SV_COL[c.s]||'#888'}">${SV_STATUTS.map(s=>`<option ${c.s===s?'selected':''}>${s}</option>`).join('')}</select></td><td>${frD(c.d)}</td><td class="sv-rel">${chip(c)||'—'}</td><td class="sv-info">${escapeHtml((c.n||'').slice(0,140))}</td><td class="sv-act">${svStage(c)===0&&(!c.e||c.s==='À FAIRE SUR SITE')?'<button data-sv="site" title="Ouvrir le site (texte copié)">🌐</button>':''}${svStage(c)===0?'<button data-sv="done" title="Marquer comme fait">✅</button>':''}${c.h&&c.h.length?'<button data-sv="undo" title="Retour en arrière — '+svUndoLbl(c.h[c.h.length-1])+'">↩️</button>':''}${svStage(c)!==null?'<button data-sv="mail" title="Envoyer / relancer">✉️</button>':''}<button data-sv="edit" title="Modifier">✏️</button><button data-sv="del" title="Supprimer">🗑️</button></td></tr>`).join('')}</tbody></table></div>`;
@@ -3495,8 +3503,8 @@ function svOpenEdit(id){
 function svSaveEdit(){
   const o = $id('sv-o').value.trim(); if(!o){ alert('Merci de renseigner l’organisme.'); return; }
   ensureSuivi(); const f = { o, e:$id('sv-e').value.trim(), s:$id('sv-s').value, d:$id('sv-d').value||'', n:$id('sv-n').value.trim() };
-  if(svEditId){ const c = suivi.find(x=>x.id===svEditId); if(c.d!==f.d){ c.d1=c.d2=c.d3=''; c.r1=c.r2=c.r3=''; delete c.h; } else if(c.s!==f.s) svSnap(c,-1); Object.assign(c,f); }
-  else suivi.push({ id:'s'+Date.now(), n0:(Math.max(0,...suivi.map(x=>x.n0||0))+1), d1:'',d2:'',d3:'',r1:'',r2:'',r3:'', ...f });
+  if(svEditId){ const c = suivi.find(x=>x.id===svEditId), chg = c.s!==f.s; if(c.d!==f.d){ c.d1=c.d2=c.d3=''; c.r1=c.r2=c.r3=''; delete c.h; } else if(chg) svSnap(c,-1); Object.assign(c,f); if(chg) svSyncAdStatus(c,true); }
+  else { const nc = { id:'s'+Date.now(), n0:(Math.max(0,...suivi.map(x=>x.n0||0))+1), d1:'',d2:'',d3:'',r1:'',r2:'',r3:'', ...f }; suivi.push(nc); svSyncAdStatus(nc); }
   suivi.sort((a,b)=>a.o.localeCompare(b.o,'fr',{sensitivity:'base'})); $id('svEd').classList.remove('open'); svSave();
 }
 function svTable(){
@@ -3541,6 +3549,25 @@ function svSyncAds(){
   if(n) scheduleSave(); return n;
 }
 function svAdsBtn(){ const n = svSyncAds(), t = svTagCfa(); renderAll(); svToast(n||t ? '✅ '+n+' entreprise(s) ajoutée(s) aux annonces'+(t ? ' · '+t+' école(s) étiquetée(s) CFA' : '') : 'Toutes les entreprises du suivi sont déjà dans les annonces.'); }
+/* Statut du suivi → statut des annonces de l'entreprise (lien direct, annonce miroir « suivi-… » ou même employeur) : une candidature envoyée
+   quitte la liste des annonces à traiter (« envoyées »). On ne fait que progresser (jamais de rétrogradation, jamais sur une annonce archivée). */
+const SV_AD_ST = { 'ENVOYÉ — OK':'envoyee', 'À L’ÉTUDE':'envoyee', 'ENTRETIEN':'entretien', 'ACCEPTÉ':'positive', 'REFUS':'negative' };
+const AD_RANK = Object.fromEntries(STATUS.map((x,i)=>[x.v,i]));
+function svAdsOf(c){
+  const k = empKey(c.o);
+  return allListings().filter(a => a.id===c.ad || a.id==='suivi-'+c.id || (k && !ANON_RX.test(nrm(a.entreprise)) && (()=>{ const x = empKey(a.entreprise); return x && (x===k || (x.length>=5 && k.length>=5 && (x.includes(k) || k.includes(x)))); })()));
+}
+function svSyncAdStatus(c, rec){
+  const to = SV_AD_ST[c.s]; if(!to) return 0; let n = 0; const sn = rec && Array.isArray(c.h) ? c.h[c.h.length-1] : null;
+  svAdsOf(c).forEach(a => {
+    const cur = getState(a.id), r = AD_RANK[cur.status];
+    if(cur.status==='archivee' || r===undefined || r >= AD_RANK[to]) return;
+    itemStates[a.id] = { ...cur, status:to, h:[cur.status, ...(cur.h||[])].slice(0,3) };
+    if(sn) (sn.al = sn.al || []).push([a.id, cur.status]);          // pour que « ↩️ » du suivi remette aussi ces annonces comme avant
+    n++;
+  });
+  return n;
+}
 /* Les annonces restent dans le scan : elles n'entrent au suivi que lorsque Simon a postulé (« Marquer envoyé » sur l'annonce, ou ligne ajoutée à la main).
    Nettoyage de la version précédente, qui avait ajouté toutes les annonces accessibles en « À ENVOYER » : on retire ces lignes jamais envoyées. */
 function svUndoAutoAds(){
@@ -3639,8 +3666,9 @@ function svSnap(c,k){
 const svUndoLbl = o => o.k===-1 ? 'changement de statut annulé' : o.k===0 ? 'envoi initial annulé' : 'relance '+o.k+' annulée';
 function svUndo(c){
   if(!c || !Array.isArray(c.h) || !c.h.length) return null;
-  const o = c.h.pop(); Object.keys(o).forEach(x=>{ if(!['k','as','ai','ap','nw'].includes(x)) c[x] = o[x]; });
+  const o = c.h.pop(); Object.keys(o).forEach(x=>{ if(!['k','as','ai','ap','nw','al'].includes(x)) c[x] = o[x]; });
   if(o.as && c.ad) itemStates[c.ad] = { ...getState(c.ad), status:o.as };
+  (o.al||[]).forEach(([id,st]) => { itemStates[id] = { ...getState(id), status:st }; });
   if(o.ai) itemStates[o.ai] = { ...getState(o.ai), status:o.ap };            // annonce d'où venait l'envoi
   if(o.nw && Array.isArray(suivi)){ const i = suivi.indexOf(c); if(i!==-1) suivi.splice(i,1); }   // ligne créée par cet envoi : retirée
   else if(!c.h.length) delete c.h;
@@ -3655,7 +3683,7 @@ function svMarkSent(c,k){ svSnap(c,k); if(k===0 && c.ad) itemStates[c.ad] = { ..
   const t = todayISO();
   if(k===0){
     const old = String(c.n||'').replace(/^Envoi du \d{2}\/\d{2}\/\d{4}[^—]*(— )?/,'').slice(0,400);
-    Object.assign(c, { s:'ENVOYÉ — OK', d:t, d1:addDays(t,10), d2:addDays(t,25), d3:addDays(t,40), r1:'', r2:'', r3:'', n:'Envoi du '+frD(t)+' sans problème'+(old?' — '+old:'') });
+    Object.assign(c, { s:'ENVOYÉ — OK', d:t, d1:addDays(t,10), d2:addDays(t,25), d3:addDays(t,40), r1:'', r2:'', r3:'', n:'Envoi du '+frD(t)+' sans problème'+(old?' — '+old:'') }); svSyncAdStatus(c,true);
   } else {
     c['r'+k] = t; for(let j=1;j<k;j++) if(!c['r'+j]) c['r'+j] = 'x';
     for(let j=k+1;j<=3;j++) c['d'+j] = addDays(t, 15*(j-k));     // R(k+1) = envoi + 15 j, R(k+2) = envoi + 30 j
@@ -3814,11 +3842,12 @@ async function svBoot(){
   if(!(ad && ad.value)){ nA = svSyncAds(); await safeStorageSet('sio_suivi_ads_v1','1'); }
   const nT = svTagCfa(); if(nA||nT) scheduleSave(); if(nA) svToast('📥 '+nA+' entreprise(s) du suivi ajoutée(s) aux annonces'); const nU = svUndoAutoAds(); if(nU) svToast('🧹 '+nU+' annonce(s) retirée(s) du suivi : elles y entreront quand Simon aura postulé');
   const li = await safeStorageGet('sio_suivi_deja_v1'); if(!(li && li.value)){ const nL = svAddDejaEnvoyees(); await safeStorageSet('sio_suivi_deja_v1','1'); if(nL) svToast('✅ '+nL+' candidature(s) déjà envoyée(s) ajoutée(s) au suivi'); }
+  const rs = await safeStorageGet('sio_ads_sent_v1'); if(!(rs && rs.value)){ let nS = 0; suivi.forEach(c => { nS += svSyncAdStatus(c); }); await safeStorageSet('sio_ads_sent_v1','1'); if(nS){ scheduleSave(); svToast('📤 '+nS+' annonce(s) déplacée(s) vers « envoyées »'); } }
   renderAll();
   const sn = await safeStorageGet('sio_suivi_snooze');
   if(!(sn && sn.value===todayISO())) svPopup(false);
 }
-window.__radar = { svGroups, svMarkSent, svPersonal, svStage, svMailto, svMailRow, svMailAd, svMailAct, svOpenMail, svMissions, setMax:n=>{ svMax=n; }, todayISO, allListings, get base(){ return BASE_LISTINGS; }, bacAuto, isBacOk, sameJob, findDup, dedupeExisting, svDue, svNext, svRelances, svList, coreTok, empKey, lvlRank, setView, renderSuivi, svPopup, svCsv, get suivi(){ return suivi; } };
+window.__radar = { getState, svUndoMany, svSyncAdStatus, svGroups, svMarkSent, svPersonal, svStage, svMailto, svMailRow, svMailAd, svMailAct, svOpenMail, svMissions, setMax:n=>{ svMax=n; }, todayISO, allListings, get base(){ return BASE_LISTINGS; }, bacAuto, isBacOk, sameJob, findDup, dedupeExisting, svDue, svNext, svRelances, svList, coreTok, empKey, lvlRank, setView, renderSuivi, svPopup, svCsv, get suivi(){ return suivi; } };
 
 
   function init(){
