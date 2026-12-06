@@ -993,6 +993,12 @@
         if(oldObj && old.value !== raw) await safeStorageSet(STORAGE_KEY + '_backup_prev', old.value);
         await safeStorageSet(STORAGE_KEY + '_backup', raw);
       } else await safeStorageSet(STORAGE_KEY + '_backup_poor', raw);
+      // Copie dédiée à l'avancement du suivi (relances/statuts) : un dossier plein d'annonces scannées ne doit jamais la remplacer par un suivi remis « au départ »
+      const sk = c => [c.s,c.d,c.r1,c.r2,c.r3].map(v=>v||'').join('|'), seed = new Map(SUIVI_SEED.map(c=>[c.id, sk(c)]));
+      const sp = o => Array.isArray(o && o.suivi) ? o.suivi.filter(c=>c && ((c.h && c.h.length) || (seed.has(c.id) && seed.get(c.id)!==sk(c)))).length : 0;
+      const oS = await safeStorageGet(STORAGE_KEY + '_backup_suivi'); let oSObj = null;
+      try{ oSObj = oS && oS.value ? JSON.parse(oS.value) : null; }catch(e){}
+      if(!oSObj || sp(parsed) >= sp(oSObj)) await safeStorageSet(STORAGE_KEY + '_backup_suivi', raw);
     }catch(e){}
   }
   function showEmptyBanner(){
@@ -3198,25 +3204,37 @@ Réponds uniquement en JSON, tableau d'objets avec EXACTEMENT les clés : id (re
     await triggerFileDownload(blob, filename);
   }
 
-  /* Récupération en un geste : compare toutes les copies automatiques de cet appareil et restaure la plus riche (relances faites, statuts…). */
+  /* Récupération en un geste : cherche, dans toutes les copies automatiques de cet appareil, ce que le dossier actuel n'a pas
+     (relances/statuts du suivi encore « au départ » ici, statuts d'annonces, annonces) et le FUSIONNE — rien n'est supprimé ni remplacé. */
   async function rescueBestLocal(){
-    const found = [];
-    for(const k of ['_backup','_backup_prev','_backup_poor']){
+    const copies = [];
+    for(const k of ['_backup','_backup_suivi','_backup_prev','_backup_poor','_before_rescue']){
       const r = await safeStorageGet(STORAGE_KEY + k); if(!(r && r.value)) continue;
-      try{ const o = JSON.parse(r.value); found.push({ k, o, sc:stateScore(o) }); }catch(e){}
+      try{ const o = JSON.parse(r.value); if(o && typeof o==='object') copies.push({ k, o }); }catch(e){}
     }
-    const cur = { itemStates, customListings, customCfa, customEmployeurs, suivi, hiddenIds, trash, lastScanDate };
-    const nSt = o => Object.keys(o||{}).filter(k=>!/^suivi-/.test(k)).length;
-    const curSc = stateScore(cur), rel = o => Array.isArray(o.suivi) ? o.suivi.filter(c=>c && (c.r1||c.r2||c.r3)).length : 0;
-    found.sort((a,b)=>b.sc-a.sc); const best = found[0];
-    if(!best || best.sc <= curSc){ alert('Aucune copie de secours plus complète que ton dossier actuel sur cet appareil (copies trouvées : '+found.length+').'); return; }
-    const d = best.o.lastModified ? new Date(best.o.lastModified).toLocaleString('fr-FR') : 'date inconnue', b = best.o;
-    if(!confirm('Copie de secours du '+d+' :\n• '+rel(b)+' lignes du suivi avec relances faites (actuellement '+rel(cur)+')\n• '+nSt(b.itemStates)+' statuts d’annonces modifiés (actuellement '+nSt(itemStates)+')\n\nRestaurer cette copie ? Elle remplace le dossier actuel de cet appareil.')) return;
-    await safeStorageSet(STORAGE_KEY + '_before_rescue', JSON.stringify({ ...cur, lastModified: Date.now() }));      // l'état d'avant reste récupérable
-    itemStates = b.itemStates || {}; customListings = b.customListings || []; customCfa = b.customCfa || []; customEmployeurs = b.customEmployeurs || [];
-    if(Array.isArray(b.suivi)) suivi = b.suivi; hiddenIds = b.hiddenIds || []; trash = b.trash || []; lastScanDate = b.lastScanDate || null;
-    await persistState(); renderAll(); updateScanHead(); updateTrashBadge();
-    alert('✅ Copie de secours restaurée. Télécharge maintenant une sauvegarde (💾) pour la garder en lieu sûr.');
+    ensureSuivi();
+    const sk = c => [c.s,c.d,c.r1,c.r2,c.r3].map(v=>v||'').join('|'), seedKey = new Map(SUIVI_SEED.map(c=>[c.id, sk(c)])), byId = new Map(suivi.map(c=>[c.id,c]));
+    const dt = o => o.lastModified ? new Date(o.lastModified).toLocaleString('fr-FR') : 'date inconnue';
+    const advanced = o => Array.isArray(o.suivi) ? o.suivi.filter(x=>x && x.id && seedKey.has(x.id) && sk(x)!==seedKey.get(x.id)).length : 0;
+    const preview = o => {
+      let rows = 0, add = 0;
+      (Array.isArray(o.suivi) ? o.suivi : []).forEach(x => { if(!x || !x.id) return; const cur = byId.get(x.id); if(!cur) add++; else if(seedKey.has(x.id) && sk(cur)===seedKey.get(x.id) && sk(x)!==sk(cur)) rows++; });
+      const st = Object.keys(o.itemStates||{}).filter(id => !/^suivi-/.test(id) && !itemStates[id]).length;
+      const ids = new Set(customListings.map(x=>x.id)), li = (o.customListings||[]).filter(x=>x && x.id && !/^suivi-/.test(x.id) && !ids.has(x.id)).length;
+      return { rows, add, st, li, total: rows+add+st+li };
+    };
+    const useful = copies.map(c => ({ ...c, p: preview(c.o) })).filter(c => c.p.total > 0).sort((a,b)=>(b.o.lastModified||0)-(a.o.lastModified||0));
+    if(!useful.length){
+      alert('Les '+copies.length+' copie(s) de secours trouvée(s) sur cet appareil ne contiennent rien de plus que ton dossier actuel.\n\n'
+        + copies.map(c => '• '+dt(c.o)+' : '+advanced(c.o)+' ligne(s) du suivi avancée(s)').join('\n')
+        + '\n\nLa bonne copie n’est donc plus ici : cherche sur l’autre appareil (🔀 Fusionner une sauvegarde).');
+      return;
+    }
+    const lines = useful.map(c => '• '+dt(c.o)+' : '+c.p.rows+' ligne(s) du suivi avec relances/statuts, '+c.p.st+' statut(s) d’annonces, '+c.p.li+' annonce(s)').join('\n');
+    if(!confirm('Copies de secours trouvées :\n'+lines+'\n\nFusionner avec ton dossier actuel ? Rien n’est supprimé : ton scan et ce que tu as fait depuis sont gardés.')) return;
+    await safeStorageSet(STORAGE_KEY + '_before_rescue', JSON.stringify({ itemStates, customListings, customCfa, customEmployeurs, suivi, hiddenIds, trash, lastScanDate, lastModified: Date.now() }));
+    const done = []; for(const c of useful){ const sm = await mergeStateData(c.o); if(sm) done.push(sm); }
+    alert('✅ Récupération terminée : '+(done.join(' ; ') || 'rien de nouveau')+'.\n\nTélécharge maintenant une sauvegarde (💾) pour la garder en lieu sûr.');
   }
 
   async function handleRestoreFile(e){
@@ -3325,7 +3343,7 @@ Réponds uniquement en JSON, tableau d'objets avec EXACTEMENT les clés : id (re
     if(mergedNotes) parts.push(`${mergedNotes} note${mergedNotes>1?'s':''} complétée${mergedNotes>1?'s':''}`);
     if(addedListingsTotal) parts.push(`${addedListingsTotal} annonce${addedListingsTotal>1?'s':''} récupérée${addedListingsTotal>1?'s':''}`);
     if(addedTrash) parts.push(`${addedTrash} élément${addedTrash>1?'s':''} de corbeille récupéré${addedTrash>1?'s':''}`);
-    if(updatedRows) parts.push(`${updatedRows} ligne${updatedRows>1?'s':''} du suivi mise${updatedRows>1?'s':''} à jour (relances/statuts faits sur l’autre appareil)`);
+    if(updatedRows) parts.push(`${updatedRows} ligne${updatedRows>1?'s':''} du suivi mise${updatedRows>1?'s':''} à jour (relances/statuts récupérés)`);
     return parts.length ? parts.join(', ') : null;
   }
 
