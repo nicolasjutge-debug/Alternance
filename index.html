@@ -424,6 +424,7 @@
 .sv-grp{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--border);flex-wrap:wrap}.sv-grp small{display:block;opacity:.65;font-size:11.5px}
 .sv-max{font-size:12px;font-weight:400;display:flex;gap:6px;align-items:center}.sv-max input{width:62px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:4px}
 #svm-body{min-height:240px}
+.sv-empty{position:sticky;top:0;z-index:300;background:#2a1d0a;border-bottom:1px solid var(--amber);color:var(--text);padding:10px 12px;font-size:13px;line-height:1.55}.sv-empty .btn{margin:4px 4px 0 0}
 </style>
 </head>
 <body>
@@ -972,8 +973,40 @@
   }
 
 
+  /* ============ GARDE-FOUS ANTI-PERTE ============ */
+  // « Richesse » d'un dossier : ce que l'utilisateur a réellement saisi (hors tableur d'origine et annonces créées automatiquement).
+  function stateScore(o){
+    if(!o) return 0;
+    const us = Object.keys(o.itemStates||{}).filter(k=>!/^suivi-/.test(k)).length;
+    const cl = (o.customListings||[]).filter(x=>x && !/^suivi-/.test(x.id||'')).length;
+    const key = c => [c.s,c.d,c.r1,c.r2,c.r3].map(v=>v||'').join('|'), seed = new Map(SUIVI_SEED.map(c=>[c.id, key(c)]));
+    const sv = Array.isArray(o.suivi) ? o.suivi.filter(c=>c && (c.h || (seed.has(c.id) && seed.get(c.id) !== key(c)))).length : 0;
+    return us*2 + cl + sv;
+  }
+  // Copie de secours : remplacée seulement par un dossier au moins aussi riche ; l'ancienne bonne copie est gardée.
+  async function keepBackup(raw, parsed){
+    try{
+      const old = await safeStorageGet(STORAGE_KEY + '_backup'); let oldObj = null;
+      try{ oldObj = old && old.value ? JSON.parse(old.value) : null; }catch(e){}
+      if(!oldObj || stateScore(parsed) >= stateScore(oldObj)){
+        if(oldObj && old.value !== raw) await safeStorageSet(STORAGE_KEY + '_backup_prev', old.value);
+        await safeStorageSet(STORAGE_KEY + '_backup', raw);
+      } else await safeStorageSet(STORAGE_KEY + '_backup_poor', raw);
+    }catch(e){}
+  }
+  function showEmptyBanner(){
+    if(!localWasEmpty || syncCfg || document.getElementById('emptyBanner')) return;
+    const b = document.createElement('div'); b.id = 'emptyBanner'; b.className = 'sv-empty';
+    b.innerHTML = '<b>Aucune donnée enregistrée sur ce navigateur.</b> Si vous aviez déjà un dossier, il est sans doute dans un autre navigateur ou à une autre adresse, ou iOS a effacé les données du site (non ouvert depuis 7 jours). Retrouvez-le : <button class="btn secondary" id="ebSync" type="button">☁️ Synchro</button> <button class="btn secondary" id="ebRestore" type="button">📤 Restaurer une sauvegarde</button> <button class="btn ghost" id="ebClose" type="button">Fermer</button>';
+    document.body.insertBefore(b, document.body.firstChild);
+    document.getElementById('ebSync').onclick = () => openSyncModal();
+    document.getElementById('ebRestore').onclick = () => document.getElementById('restoreBackupBtn').click();
+    document.getElementById('ebClose').onclick = () => b.remove();
+  }
+
   /* ============ SYNC CLOUD — JSONBin (partagé iPhone ↔ PC) ============ */
   const SYNC_CONFIG_KEY = 'sio_sisr_rennes_sync_cfg';
+  let cloudReady = false, localWasEmpty = false, localPoor = true, userTouched = false, lastSyncTry = 0, syncInFlight = false;   // garde-fous anti-perte
   let syncCfg = null; // { apiKey, binId } — stocké en localStorage device par device, jamais dans le bin
   const JSONBIN = 'https://api.jsonbin.io/v3/b';
 
@@ -1102,6 +1135,7 @@
 
   async function cloudPush(){
     if(!syncCfg || !syncCfg.apiKey || !syncCfg.binId){ return false; }
+    if(!cloudReady) return false;      // jamais d'envoi avant la lecture du cloud : un appareil vide ne doit pas écraser le dossier
     setSyncStatus('loading', 'Synchronisation en cours…');
     const base = { itemStates, customListings, customCfa, customEmployeurs, suivi, hiddenIds, lastScanDate, lastModified: Date.now() };
     try{
@@ -1148,7 +1182,8 @@
     }
     return (await r.json()).metadata.id;
   }
-  async function syncFromCloud(){
+  async function syncFromCloud(){ if(syncInFlight) return; syncInFlight = true; try{ await syncFromCloudInner(); } finally { syncInFlight = false; } }
+  async function syncFromCloudInner(){
     if(!syncCfg || !syncCfg.apiKey || !syncCfg.binId) return;
     setSyncStatus('loading', 'Récupération des données cloud…');
     let localModified = 0;
@@ -1158,8 +1193,9 @@
       setSyncStatus('err', result.message ? `⚠️ JSONBin (HTTP ${result.status}) : ${result.message}` : '⚠️ JSONBin injoignable — données locales affichées');
       return;
     }
-    const cloud = result.data;
-    if((cloud.lastModified || 0) > localModified){
+    const cloud = result.data; cloudReady = true;
+    const cScore = stateScore(cloud), poorUntouched = localPoor && !userTouched;
+    if((cloud.lastModified || 0) > localModified || (poorUntouched && cScore>0)){      // appareil vide + cloud rempli : on récupère le cloud
       itemStates       = cloud.itemStates       || {};
       customListings   = cloud.customListings   || [];
       customCfa        = cloud.customCfa        || [];
@@ -1174,7 +1210,7 @@
     } else {
       setSyncStatus('ok', '☁️ Synchronisé (données locales déjà à jour)');
       // Pousser local → cloud si local est plus récent
-      if(localModified > (cloud.lastModified || 0)) cloudPush();
+      if(localModified > (cloud.lastModified || 0) && !(cScore>0 && poorUntouched)) cloudPush();   // jamais un dossier plus pauvre par-dessus un cloud plus riche
     }
   }
 
@@ -1284,6 +1320,7 @@
 
   async function loadState(){
     const res = await safeStorageGet(STORAGE_KEY);
+    localWasEmpty = !(res && res.value);
     if(res && res.value){
       try{
         const parsed = JSON.parse(res.value);
@@ -1298,8 +1335,9 @@
         // Filet de sécurité : copie du dossier tel que chargé au démarrage, jamais retouchée pendant
         // la session. Si un pépin vide ou corrompt la sauvegarde principale plus tard, cette copie
         // permet de retrouver le dossier tel qu'il était à l'ouverture de l'app.
-        safeStorageSet(STORAGE_KEY + '_backup', res.value);
-      }catch(e){ /* donnée corrompue — état par défaut conservé */ }
+        localPoor = stateScore(parsed) === 0;      // mesuré AVANT les migrations de démarrage
+        keepBackup(res.value, parsed);
+      }catch(e){ safeStorageSet(STORAGE_KEY + '_corrupt', res.value); /* donnée illisible : copie gardée, état par défaut conservé */ }
     }
     // Ne débloque scheduleSave() qu'une fois le chargement terminé (voir scheduleSave) : évite
     // qu'une sauvegarde déclenchée trop tôt écrase le dossier stocké avec l'état vide de démarrage —
@@ -1324,7 +1362,10 @@
     const ok = await safeStorageSet(STORAGE_KEY, JSON.stringify(payload));
     if(ok) flashSaved();
     // Push cloud avec debounce (2s après la sauvegarde locale)
-    if(syncCfg){ clearTimeout(cloudPushTimer); cloudPushTimer = setTimeout(cloudPush, 2000); }
+    if(syncCfg){ clearTimeout(cloudPushTimer);
+      if(cloudReady) cloudPushTimer = setTimeout(cloudPush, 2000);
+      else if(Date.now()-lastSyncTry > 30000){ lastSyncTry = Date.now(); syncFromCloud(); }   // lit d'abord le cloud, puis envoie si besoin
+    }
   }
 
   function flashSaved(){
@@ -3856,6 +3897,8 @@ window.__radar = { getState, svUndoMany, svSyncAdStatus, svGroups, svMarkSent, s
 
   function init(){
     typeTerminal();
+    ['click','input','change','keydown','touchstart'].forEach(ev => document.addEventListener(ev, e => { if(e.isTrusted) userTouched = true; }, true));   // vraies actions de l'utilisateur
+    try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist(); }catch(e){}   // demande au navigateur de ne pas effacer les données
     // 1) Affichage + interactivité IMMÉDIATS avec les données de base — jamais bloqué par le storage.
     renderAll();
     updateScanHead();
@@ -3864,7 +3907,7 @@ window.__radar = { getState, svUndoMany, svSyncAdStatus, svGroups, svMarkSent, s
     // 2-3) Config synchro chargée AVANT syncFromCloud() : sinon syncCfg pouvait être encore
     // vide au moment du premier appel, et la synchro au chargement était silencieusement ignorée.
     Promise.all([loadSyncCfg(), loadState()]).then(()=>{
-      renderAll(); updateScanHead(); updateTrashBadge(); syncFromCloud(); svBoot();
+      renderAll(); updateScanHead(); updateTrashBadge(); syncFromCloud(); svBoot(); showEmptyBanner();
     });
     // 4) Clé API Groq, aussi en tâche de fond.
     loadGroqKey();
