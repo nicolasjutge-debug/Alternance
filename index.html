@@ -1224,7 +1224,7 @@
     if(!syncCfg || !syncCfg.apiKey || !syncCfg.binId){ return false; }
     if(!cloudReady) return false;      // jamais d'envoi avant la lecture du cloud : un appareil vide ne doit pas écraser le dossier
     setSyncStatus('loading', 'Synchronisation en cours…');
-    const base = { itemStates, customListings, customCfa, customEmployeurs, suivi, hiddenIds, lastScanDate, lastModified: Date.now(), ...((groqSyncOn && groqApiKey) ? { groqKey: groqApiKey } : {}) };
+    const base = { itemStates, customListings, customCfa, customEmployeurs, suivi, hiddenIds, lastScanDate, lastModified: Date.now(), ...(groqSyncOn ? { groqAt: groqKeyAt, ...(groqApiKey ? { groqKey: groqApiKey } : {}) } : {}) };
     try{
       // Tentative 1 : tout, corbeille comprise.
       let res = await pushPayloadToJsonBin(syncCfg.binId, syncCfg.apiKey, { ...base, trash });
@@ -1314,7 +1314,9 @@
     const cloudNewer = (cloud.lastModified || 0) > localModified || (poorUntouched && cScore>0);   // appareil vide + cloud rempli : on récupère le cloud
     // Clé Groq synchronisée : adoptée si cet appareil n'en a pas, ou si le cloud est plus récent et en porte une différente.
     try{ if(!groqApiKey) await loadGroqKey(); }catch(e){}   // évite d'écraser une clé locale pas encore lue
-    try{ if(groqSyncOn && typeof cloud.groqKey==='string' && cloud.groqKey && cloud.groqKey!==groqApiKey && (!groqApiKey || cloudNewer)){ await saveGroqKey(cloud.groqKey); } }catch(e){ console.error('Clé Groq — adoption cloud', e); }
+    try{ if(groqSyncOn){ const cAt = +cloud.groqAt || 0, cKey = (typeof cloud.groqKey==='string' && /^gsk_/.test(cloud.groqKey)) ? cloud.groqKey : '';
+      if(cKey && cKey!==groqApiKey && (cAt > groqKeyAt || (!groqApiKey && !groqKeyAt))) await saveGroqKey(cKey, cAt || 1);
+      else if(!cKey && cAt > groqKeyAt && groqApiKey) await saveGroqKey(null, cAt); } }catch(e){ console.error('Clé Groq — adoption cloud', e); }
     const cur = { itemStates, customListings, customCfa, customEmployeurs, suivi, hiddenIds, trash, lastScanDate };   // état EN MÉMOIRE à cet instant
     const u = cloudNewer ? unionState(cloud, cur, localModified) : unionState(cur, cloud, cloud.lastModified || 0);
     if(cloudNewer || u.extra){
@@ -2098,9 +2100,21 @@ function allListings(){
   const GROQ_SYNC_FLAG = 'sio_sisr_rennes_groq_sync';
   let groqSyncOn = true; // par défaut : la clé suit la synchro JSONBin (désactivable dans la fenêtre 🔑)
 
-  const GROQ_KEY_MIRROR = GROQ_KEY_STORAGE + '_mirror'; // copie de secours (localStorage) : double emplacement
-  function mirrorGet(){ try{ return localStorage.getItem(GROQ_KEY_MIRROR) || null; }catch(e){ return null; } }
-  function mirrorSet(v){ try{ if(v) localStorage.setItem(GROQ_KEY_MIRROR, v); else localStorage.removeItem(GROQ_KEY_MIRROR); }catch(e){} }
+  const GROQ_KEY_MIRROR = GROQ_KEY_STORAGE + '_mirror'; // copie de secours (localStorage direct)
+  let groqKeyAt = 0; // horodatage du dernier changement de clé (sert à départager appareil / cloud)
+  const withTimeout = (p, ms) => Promise.race([Promise.resolve(p), new Promise(r => setTimeout(() => r(null), ms))]);
+  function mirrorGetRaw(){ try{ return localStorage.getItem(GROQ_KEY_MIRROR) || null; }catch(e){ return null; } }
+  function mirrorSetRaw(raw){ try{ localStorage.setItem(GROQ_KEY_MIRROR, raw); return localStorage.getItem(GROQ_KEY_MIRROR) === raw; }catch(e){ return false; } }
+  // 3e emplacement : IndexedDB (souvent disponible quand localStorage est bloqué)
+  function idbOpen(){ return new Promise((res, rej) => { try{ const r = indexedDB.open('radar_sisr_keys', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }catch(e){ rej(e); } }); }
+  async function idbSetRaw(raw){ try{ const db = await idbOpen(); return await new Promise(res => { const tx = db.transaction('kv','readwrite'); tx.objectStore('kv').put(raw, 'groq'); tx.oncomplete = () => { db.close(); res(true); }; tx.onerror = tx.onabort = () => { db.close(); res(false); }; }); }catch(e){ return false; } }
+  async function idbGetRaw(){ try{ const db = await idbOpen(); return await new Promise(res => { const q = db.transaction('kv').objectStore('kv').get('groq'); q.onsuccess = () => { db.close(); res(q.result || null); }; q.onerror = () => { db.close(); res(null); }; }); }catch(e){ return null; } }
+  // Enregistrement stocké sous forme d'objet JSON {k, at} (k vide = clé effacée volontairement) ; ancien format = texte brut.
+  function parseRec(raw){
+    if(!raw || typeof raw !== 'string') return null;
+    try{ const o = JSON.parse(raw); if(o && typeof o === 'object' && typeof o.k === 'string') return { k:o.k, at:+o.at || 0 }; }catch(e){}
+    return /^gsk_/.test(raw.trim()) ? { k:raw.trim(), at:0 } : null;
+  }
   function maskKey(k){ return k ? (k.slice(0,4) + '…' + k.slice(-4)) : ''; }
   function updateKeyUI(){
     const btn = document.getElementById('configKeyBtn');
@@ -2120,28 +2134,48 @@ function allListings(){
   }
 
   async function loadGroqKey(){
-    try{ const f = await safeStorageGet(GROQ_SYNC_FLAG); if(f && f.value === '0') groqSyncOn = false; }catch(e){}
-    const res = await safeStorageGet(GROQ_KEY_STORAGE);
-    let k = (res && res.value) ? res.value : null;
-    if(!k){
-      // Emplacement principal vide ou illisible : on récupère la copie de secours et on remet l'original en place.
-      const m = mirrorGet();
-      if(m){ k = m; safeStorageSet(GROQ_KEY_STORAGE, m); }
-    } else if(!mirrorGet()){ mirrorSet(k); }
-    groqApiKey = k;
+    try{ const f = await withTimeout(safeStorageGet(GROQ_SYNC_FLAG), 2500); if(f && f.value === '0') groqSyncOn = false; }catch(e){}
+    const [pa, pb, pc] = await Promise.all([
+      withTimeout(safeStorageGet(GROQ_KEY_STORAGE), 3000).then(r => parseRec(r && r.value)).catch(() => null),
+      Promise.resolve(parseRec(mirrorGetRaw())),
+      withTimeout(idbGetRaw(), 3000).then(raw => parseRec(raw)).catch(() => null)
+    ]);
+    // On garde l'enregistrement le plus récent ; à égalité, l'emplacement principal d'abord.
+    let best = null;
+    for(const r of [pa, pb, pc]) if(r && (!best || r.at > best.at)) best = r;
+    groqApiKey = (best && best.k) ? best.k : null;
+    groqKeyAt = best ? best.at : 0;
+    if(best){
+      // Auto-réparation : on recopie l'enregistrement gagnant dans les emplacements qui l'ont perdu.
+      const raw = JSON.stringify({ v:1, k:best.k, at:best.at });
+      if(!pa || pa.k !== best.k || pa.at !== best.at) safeStorageSet(GROQ_KEY_STORAGE, raw);
+      if(!pb || pb.k !== best.k || pb.at !== best.at) mirrorSetRaw(raw);
+      if(!pc || pc.k !== best.k || pc.at !== best.at) idbSetRaw(raw);
+    }
     updateKeyUI();
     return groqApiKey;
   }
-  async function saveGroqKey(key){
-    groqApiKey = extractKey(key) || null;
-    const ok = await safeStorageSet(GROQ_KEY_STORAGE, groqApiKey || '');
-    mirrorSet(groqApiKey);
-    // Demande au navigateur de ne pas purger les données du site (surtout utile sur iPhone / PWA installée).
-    try{ if(groqApiKey && navigator.storage && navigator.storage.persist) navigator.storage.persist(); }catch(e){}
+  // Écrit la clé dans 3 emplacements puis RELIT chacun pour vérifier. Renvoie le détail (jamais de succès « supposé »).
+  let lastKeySave = { places: [], ok: false };
+  async function saveGroqKey(key, at){
+    const k = extractKey(key) || '';
+    groqApiKey = k || null;
+    groqKeyAt = at || Date.now();
+    const raw = JSON.stringify({ v:1, k, at:groqKeyAt });
+    const places = [];
+    try{
+      const w = await withTimeout(safeStorageSet(GROQ_KEY_STORAGE, raw), 3000);
+      if(w){ const back = await withTimeout(safeStorageGet(GROQ_KEY_STORAGE), 3000); const pr = parseRec(back && back.value); if(pr && pr.k === k && pr.at === groqKeyAt) places.push(hasWindowStorage() ? 'stockage Claude' : 'navigateur'); }
+    }catch(e){}
+    if(mirrorSetRaw(raw) && !places.includes('navigateur')) places.push('navigateur (copie)');
+    if(await withTimeout(idbSetRaw(raw), 3000)){ const rb = parseRec(await withTimeout(idbGetRaw(), 3000)); if(rb && rb.k === k && rb.at === groqKeyAt) places.push('base locale'); }
+    try{ if(k && navigator.storage && navigator.storage.persist) navigator.storage.persist(); }catch(e){}
+    lastKeySave = { places, ok: places.length > 0 };
     updateKeyUI();
-    return ok;
+    return lastKeySave.ok;
   }
-  function openKeyModal(){
+  async function openKeyModal(){
+    try{ await loadGroqKey(); }catch(e){}
     const inp = document.getElementById('f-groq-key');
     inp.value = groqApiKey || ''; inp.type = 'password';
     refreshKeyStatus();
@@ -2160,9 +2194,15 @@ function allListings(){
     }
     groqSyncOn = document.getElementById('f-groq-sync').checked;
     await safeStorageSet(GROQ_SYNC_FLAG, groqSyncOn ? '1' : '0');
+    setKeyStatus('⏳ Enregistrement…', '');
     const ok = await saveGroqKey(val);
     try{ if(syncCfg && typeof cloudReady!=='undefined' && cloudReady) cloudPush(); }catch(e){}
-    if(!ok && groqApiKey) alert("Le stockage de l'appareil a refusé l'écriture. La clé est utilisable pour cette session — pense à la sauvegarder en fichier (⭳ Sauvegarder).");
+    if(!ok && groqApiKey){
+      setKeyStatus("⚠️ Ton navigateur n'a conservé la clé NULLE PART (stockage bloqué : fichier ouvert en aperçu, navigation privée, ou page dans un cadre isolé). Elle fonctionne jusqu'à la fermeture de la page seulement. Utilise « ⭳ Sauvegarder (.txt) », et ouvre l'appli depuis son adresse web habituelle (ou installée sur l'écran d'accueil) pour que la clé tienne.", 'err');
+      return;
+    }
+    setKeyStatus(groqApiKey ? `✅ Enregistrée et vérifiée (${lastKeySave.places.join(', ')}) — ${maskKey(groqApiKey)}` : '✅ Clé supprimée.', 'ok');
+    await new Promise(r => setTimeout(r, 900));
     document.getElementById('keyModalOverlay').classList.remove('open');
     if(pendingScanAfterKey && groqApiKey){
       pendingScanAfterKey = false;
