@@ -637,6 +637,10 @@
         <button class="btn ghost" id="toggleKeyVis" type="button" aria-label="Afficher ou masquer la clé" title="Afficher / masquer">👁</button>
       </div>
     </div>
+    <label id="keySyncRow" style="display:flex;align-items:flex-start;gap:8px;font-size:12.5px;color:var(--text-dim);margin:0 0 10px;cursor:pointer;">
+      <input type="checkbox" id="f-groq-sync" style="margin-top:3px;">
+      <span>☁️ Synchroniser la clé avec mes autres appareils (via ta synchro JSONBin, bin privé). <small id="keySyncHint" style="color:var(--text-faint);"></small></span>
+    </label>
     <div id="keyModalStatus" style="font-size:12.5px;min-height:18px;margin:-4px 0 8px;line-height:1.45;"></div>
     <div style="display:flex;flex-wrap:wrap;gap:6px;">
       <button class="btn ghost" id="testKey" type="button">🧪 Tester la clé</button>
@@ -1220,7 +1224,7 @@
     if(!syncCfg || !syncCfg.apiKey || !syncCfg.binId){ return false; }
     if(!cloudReady) return false;      // jamais d'envoi avant la lecture du cloud : un appareil vide ne doit pas écraser le dossier
     setSyncStatus('loading', 'Synchronisation en cours…');
-    const base = { itemStates, customListings, customCfa, customEmployeurs, suivi, hiddenIds, lastScanDate, lastModified: Date.now() };
+    const base = { itemStates, customListings, customCfa, customEmployeurs, suivi, hiddenIds, lastScanDate, lastModified: Date.now(), ...((groqSyncOn && groqApiKey) ? { groqKey: groqApiKey } : {}) };
     try{
       // Tentative 1 : tout, corbeille comprise.
       let res = await pushPayloadToJsonBin(syncCfg.binId, syncCfg.apiKey, { ...base, trash });
@@ -1308,6 +1312,9 @@
     const cloud = result.data; cloudReady = true;
     const cScore = stateScore(cloud), poorUntouched = localPoor && !userTouched;
     const cloudNewer = (cloud.lastModified || 0) > localModified || (poorUntouched && cScore>0);   // appareil vide + cloud rempli : on récupère le cloud
+    // Clé Groq synchronisée : adoptée si cet appareil n'en a pas, ou si le cloud est plus récent et en porte une différente.
+    try{ if(!groqApiKey) await loadGroqKey(); }catch(e){}   // évite d'écraser une clé locale pas encore lue
+    try{ if(groqSyncOn && typeof cloud.groqKey==='string' && cloud.groqKey && cloud.groqKey!==groqApiKey && (!groqApiKey || cloudNewer)){ await saveGroqKey(cloud.groqKey); } }catch(e){ console.error('Clé Groq — adoption cloud', e); }
     const cur = { itemStates, customListings, customCfa, customEmployeurs, suivi, hiddenIds, trash, lastScanDate };   // état EN MÉMOIRE à cet instant
     const u = cloudNewer ? unionState(cloud, cur, localModified) : unionState(cur, cloud, cloud.lastModified || 0);
     if(cloudNewer || u.extra){
@@ -2088,6 +2095,8 @@ function allListings(){
   const GROQ_KEY_STORAGE = 'sio_sisr_rennes_groq_key';
   let groqApiKey = null;
   let pendingScanAfterKey = false;
+  const GROQ_SYNC_FLAG = 'sio_sisr_rennes_groq_sync';
+  let groqSyncOn = true; // par défaut : la clé suit la synchro JSONBin (désactivable dans la fenêtre 🔑)
 
   const GROQ_KEY_MIRROR = GROQ_KEY_STORAGE + '_mirror'; // copie de secours (localStorage) : double emplacement
   function mirrorGet(){ try{ return localStorage.getItem(GROQ_KEY_MIRROR) || null; }catch(e){ return null; } }
@@ -2111,6 +2120,7 @@ function allListings(){
   }
 
   async function loadGroqKey(){
+    try{ const f = await safeStorageGet(GROQ_SYNC_FLAG); if(f && f.value === '0') groqSyncOn = false; }catch(e){}
     const res = await safeStorageGet(GROQ_KEY_STORAGE);
     let k = (res && res.value) ? res.value : null;
     if(!k){
@@ -2135,6 +2145,8 @@ function allListings(){
     const inp = document.getElementById('f-groq-key');
     inp.value = groqApiKey || ''; inp.type = 'password';
     refreshKeyStatus();
+    const cb = document.getElementById('f-groq-sync'); cb.checked = groqSyncOn;
+    document.getElementById('keySyncHint').textContent = syncCfg ? '' : '(Active d’abord ☁️ Synchro pour que ça prenne effet.)';
     document.getElementById('keyModalOverlay').classList.add('open');
   }
   function closeKeyModal(){
@@ -2146,7 +2158,10 @@ function allListings(){
     if(val.trim() && !/^gsk_/.test(extractKey(val))){
       if(!confirm("Cette clé ne commence pas par « gsk_ » : ce n'est probablement pas une clé Groq. L'enregistrer quand même ?")) return;
     }
+    groqSyncOn = document.getElementById('f-groq-sync').checked;
+    await safeStorageSet(GROQ_SYNC_FLAG, groqSyncOn ? '1' : '0');
     const ok = await saveGroqKey(val);
+    try{ if(syncCfg && typeof cloudReady!=='undefined' && cloudReady) cloudPush(); }catch(e){}
     if(!ok && groqApiKey) alert("Le stockage de l'appareil a refusé l'écriture. La clé est utilisable pour cette session — pense à la sauvegarder en fichier (⭳ Sauvegarder).");
     document.getElementById('keyModalOverlay').classList.remove('open');
     if(pendingScanAfterKey && groqApiKey){
@@ -2159,6 +2174,7 @@ function allListings(){
     await saveGroqKey(null);
     document.getElementById('f-groq-key').value = '';
     refreshKeyStatus();
+    try{ if(syncCfg && typeof cloudReady!=='undefined' && cloudReady) cloudPush(); }catch(e){}
   }
   function toggleKeyVisibility(){
     const i = document.getElementById('f-groq-key');
