@@ -630,8 +630,21 @@
 <div class="modal-overlay" id="keyModalOverlay">
   <div class="modal">
     <h3>Clé API Groq</h3>
-    <div class="modal-sub">Le scan IA utilise Groq (modèle avec recherche web intégrée, gratuit dans la limite d'usage raisonnable). Récupère une clé gratuite sur <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">console.groq.com/keys</a>, puis colle-la ci-dessous — elle reste stockée uniquement sur cet appareil et n'est jamais envoyée ailleurs qu'à Groq.</div>
-    <div class="field"><label>Clé API (commence par gsk_)</label><input id="f-groq-key" type="password" autocomplete="off" spellcheck="false" placeholder="gsk_..."></div>
+    <div class="modal-sub">Le scan IA utilise Groq (modèle avec recherche web intégrée, gratuit dans la limite d'usage raisonnable). Récupère une clé gratuite sur <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">console.groq.com/keys</a>, puis colle-la ci-dessous — elle reste stockée uniquement sur cet appareil et n'est jamais envoyée ailleurs qu'à Groq. Pour ne jamais la perdre (changement d'iPhone, données du navigateur effacées), fais-en une <b>sauvegarde en fichier</b> ou <b>copie-la</b> dans ton gestionnaire de mots de passe.</div>
+    <div class="field"><label>Clé API (commence par gsk_)</label>
+      <div style="display:flex;gap:6px;">
+        <input id="f-groq-key" type="password" autocomplete="off" spellcheck="false" placeholder="gsk_..." style="flex:1;min-width:0;">
+        <button class="btn ghost" id="toggleKeyVis" type="button" aria-label="Afficher ou masquer la clé" title="Afficher / masquer">👁</button>
+      </div>
+    </div>
+    <div id="keyModalStatus" style="font-size:12.5px;min-height:18px;margin:-4px 0 8px;line-height:1.45;"></div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;">
+      <button class="btn ghost" id="testKey" type="button">🧪 Tester la clé</button>
+      <button class="btn ghost" id="copyKey" type="button">📋 Copier</button>
+      <button class="btn ghost" id="exportKey" type="button">⭳ Sauvegarder (.txt)</button>
+      <button class="btn ghost" id="importKeyBtn" type="button">📥 Restaurer</button>
+      <input type="file" id="importKeyInput" accept=".txt,text/plain" style="display:none;">
+    </div>
     <div class="modal-actions">
       <button class="btn ghost" id="clearKey" style="margin-right:auto;">Effacer</button>
       <button class="btn ghost" id="cancelKey">Annuler</button>
@@ -2076,18 +2089,52 @@ function allListings(){
   let groqApiKey = null;
   let pendingScanAfterKey = false;
 
+  const GROQ_KEY_MIRROR = GROQ_KEY_STORAGE + '_mirror'; // copie de secours (localStorage) : double emplacement
+  function mirrorGet(){ try{ return localStorage.getItem(GROQ_KEY_MIRROR) || null; }catch(e){ return null; } }
+  function mirrorSet(v){ try{ if(v) localStorage.setItem(GROQ_KEY_MIRROR, v); else localStorage.removeItem(GROQ_KEY_MIRROR); }catch(e){} }
+  function maskKey(k){ return k ? (k.slice(0,4) + '…' + k.slice(-4)) : ''; }
+  function updateKeyUI(){
+    const btn = document.getElementById('configKeyBtn');
+    if(btn) btn.textContent = groqApiKey ? '🔑 Clé API ✓' : '🔑 Clé API';
+  }
+  function setKeyStatus(msg, kind){
+    const el = document.getElementById('keyModalStatus'); if(!el) return;
+    el.style.color = kind==='ok' ? 'var(--green)' : kind==='err' ? 'var(--red)' : kind==='warn' ? 'var(--amber)' : 'var(--text-faint)';
+    el.textContent = msg || '';
+  }
+  function refreshKeyStatus(){
+    setKeyStatus(groqApiKey ? `✅ Clé enregistrée sur cet appareil (${maskKey(groqApiKey)}).` : "Aucune clé enregistrée pour l'instant.", groqApiKey ? 'ok' : '');
+  }
+  function extractKey(text){
+    const m = (text||'').match(/gsk_[A-Za-z0-9]{10,}/);
+    return m ? m[0] : (text||'').trim();
+  }
+
   async function loadGroqKey(){
     const res = await safeStorageGet(GROQ_KEY_STORAGE);
-    groqApiKey = (res && res.value) ? res.value : null;
+    let k = (res && res.value) ? res.value : null;
+    if(!k){
+      // Emplacement principal vide ou illisible : on récupère la copie de secours et on remet l'original en place.
+      const m = mirrorGet();
+      if(m){ k = m; safeStorageSet(GROQ_KEY_STORAGE, m); }
+    } else if(!mirrorGet()){ mirrorSet(k); }
+    groqApiKey = k;
+    updateKeyUI();
     return groqApiKey;
   }
   async function saveGroqKey(key){
-    groqApiKey = (key || '').trim() || null;
-    await safeStorageSet(GROQ_KEY_STORAGE, groqApiKey || '');
-    return groqApiKey;
+    groqApiKey = extractKey(key) || null;
+    const ok = await safeStorageSet(GROQ_KEY_STORAGE, groqApiKey || '');
+    mirrorSet(groqApiKey);
+    // Demande au navigateur de ne pas purger les données du site (surtout utile sur iPhone / PWA installée).
+    try{ if(groqApiKey && navigator.storage && navigator.storage.persist) navigator.storage.persist(); }catch(e){}
+    updateKeyUI();
+    return ok;
   }
   function openKeyModal(){
-    document.getElementById('f-groq-key').value = groqApiKey || '';
+    const inp = document.getElementById('f-groq-key');
+    inp.value = groqApiKey || ''; inp.type = 'password';
+    refreshKeyStatus();
     document.getElementById('keyModalOverlay').classList.add('open');
   }
   function closeKeyModal(){
@@ -2096,7 +2143,11 @@ function allListings(){
   }
   async function confirmKeySave(){
     const val = document.getElementById('f-groq-key').value;
-    await saveGroqKey(val);
+    if(val.trim() && !/^gsk_/.test(extractKey(val))){
+      if(!confirm("Cette clé ne commence pas par « gsk_ » : ce n'est probablement pas une clé Groq. L'enregistrer quand même ?")) return;
+    }
+    const ok = await saveGroqKey(val);
+    if(!ok && groqApiKey) alert("Le stockage de l'appareil a refusé l'écriture. La clé est utilisable pour cette session — pense à la sauvegarder en fichier (⭳ Sauvegarder).");
     document.getElementById('keyModalOverlay').classList.remove('open');
     if(pendingScanAfterKey && groqApiKey){
       pendingScanAfterKey = false;
@@ -2107,6 +2158,54 @@ function allListings(){
     if(!confirm("Supprimer la clé API Groq enregistrée sur cet appareil ?")) return;
     await saveGroqKey(null);
     document.getElementById('f-groq-key').value = '';
+    refreshKeyStatus();
+  }
+  function toggleKeyVisibility(){
+    const i = document.getElementById('f-groq-key');
+    i.type = i.type === 'password' ? 'text' : 'password';
+  }
+  function currentKeyInput(){ return extractKey(document.getElementById('f-groq-key').value); }
+  async function testKeyNow(){
+    const k = currentKeyInput();
+    if(!k){ setKeyStatus("Colle d'abord une clé à tester.", 'warn'); return; }
+    setKeyStatus('⏳ Test en cours…', '');
+    try{
+      const r = await fetch('https://api.groq.com/openai/v1/models', { headers:{ 'Authorization':'Bearer ' + k } });
+      if(r.ok) setKeyStatus('✅ Clé valide — Groq l’a acceptée. Pense à cliquer sur Enregistrer.', 'ok');
+      else if(r.status===401 || r.status===403) setKeyStatus('❌ Clé refusée par Groq (401). Vérifie-la ou régénère-la sur console.groq.com/keys.', 'err');
+      else if(r.status===429) setKeyStatus('⚠️ Limite Groq atteinte pour le moment — la clé semble toutefois reconnue.', 'warn');
+      else setKeyStatus('⚠️ Réponse inattendue de Groq (code ' + r.status + ').', 'warn');
+    }catch(e){
+      setKeyStatus("⚠️ Impossible de joindre Groq (connexion coupée ou bloquée par le navigateur).", 'warn');
+    }
+  }
+  async function copyKeyNow(){
+    const k = currentKeyInput();
+    if(!k){ setKeyStatus("Aucune clé à copier.", 'warn'); return; }
+    try{ await navigator.clipboard.writeText(k); setKeyStatus('📋 Clé copiée — colle-la dans ton gestionnaire de mots de passe ou sur un autre appareil.', 'ok'); }
+    catch(e){ window.prompt('Presse-papiers indisponible — sélectionne et copie la clé manuellement :', k); }
+  }
+  function exportKeyFile(){
+    const k = currentKeyInput();
+    if(!k){ setKeyStatus("Aucune clé à sauvegarder.", 'warn'); return; }
+    const txt = 'Clé API Groq — Radar Alternance\n(à garder en lieu sûr, ne pas partager)\n\n' + k + '\n';
+    const blob = new Blob([txt], {type:'text/plain;charset=utf-8'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = 'cle-api-groq.txt';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url), 2000);
+    setKeyStatus('⭳ Fichier « cle-api-groq.txt » créé — range-le dans un endroit sûr (il contient ta clé en clair).', 'ok');
+  }
+  function importKeyFile(file){
+    if(!file) return;
+    const rd = new FileReader();
+    rd.onload = () => {
+      const m = String(rd.result||'').match(/gsk_[A-Za-z0-9]{10,}/);
+      if(m){ const i = document.getElementById('f-groq-key'); i.value = m[0]; setKeyStatus('📥 Clé lue depuis le fichier — clique sur Enregistrer pour la conserver.', 'ok'); }
+      else setKeyStatus("Aucune clé Groq (gsk_…) trouvée dans ce fichier.", 'err');
+    };
+    rd.onerror = () => setKeyStatus('Lecture du fichier impossible.', 'err');
+    rd.readAsText(file);
   }
 
   /* ============ SCAN LIVE (vrai appel web via l'API Groq — modèle openai/gpt-oss-20b + outil intégré
@@ -3521,6 +3620,12 @@ Réponds uniquement en JSON, tableau d'objets avec EXACTEMENT les clés : id (re
     document.getElementById('cancelKey').addEventListener('click', closeKeyModal);
     document.getElementById('confirmKey').addEventListener('click', confirmKeySave);
     document.getElementById('clearKey').addEventListener('click', clearKeySaved);
+    document.getElementById('toggleKeyVis').addEventListener('click', toggleKeyVisibility);
+    document.getElementById('testKey').addEventListener('click', testKeyNow);
+    document.getElementById('copyKey').addEventListener('click', copyKeyNow);
+    document.getElementById('exportKey').addEventListener('click', exportKeyFile);
+    document.getElementById('importKeyBtn').addEventListener('click', ()=>document.getElementById('importKeyInput').click());
+    document.getElementById('importKeyInput').addEventListener('change', e=>{ importKeyFile(e.target.files[0]); e.target.value=''; });
     document.getElementById('keyModalOverlay').addEventListener('click', e=>{ if(e.target.id==='keyModalOverlay') closeKeyModal(); });
 
     document.getElementById('trashBtn').addEventListener('click', openTrashModal);
