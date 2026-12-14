@@ -4326,22 +4326,28 @@ async function svAdrDiagnose(){
   return out;
 }
 
-/* Question à Groq (recherche web) ; patiente si la limite est courte, sinon remonte RATE_LIMIT */
-async function svAdrCountdown(ms){
-  const end = Date.now() + ms;
-  while(Date.now() < end && !svAdrStop){ svAdrProg('⏳ Limite Groq : reprise automatique dans '+Math.ceil((end-Date.now())/1000)+' s…'); await svWait(1000); }
-  svAdrProg('');
+/* Question à Groq (recherche web) ; limite atteinte → même compte à rebours que le scan, puis reprise automatique */
+async function svAdrCountdown(){
+  const end = scanCooldownUntil + 1500, p = $id('svAdrProg'), avant = p ? p.textContent : '';
+  const scope = scanCooldownScope==='day' ? ' — quota JOURNALIER Groq' : (scanCooldownScope==='minute' ? ' — limite par minute' : '');
+  svAdrLine('⏱️ Limite Groq atteinte'+scope+' : reprise automatique dans '+fmtDurationFr(end-Date.now())+'. Gardez cette page ouverte.', 'warn');
+  while(Date.now() < end && !svAdrStop){
+    svAdrProg('🔁 Reprise automatique dans '+fmtDurationFr(end-Date.now())+' (limite Groq'+scope+')'+(avant ? ' · '+avant : ''));
+    await svWait(1000);
+  }
+  svAdrProg(avant);
 }
 async function svAdrAsk(c, tried){
   const prompt = 'Organisme : « '+c.o+' » (Rennes / Bretagne, informatique ou cybersécurité). Je cherche l’adresse e-mail à laquelle envoyer une candidature spontanée d’alternance (recrutement, RH, jobs ou contact). Adresses déjà essayées et refusées : '+(tried.join(', ')||'aucune')+'. Cherche sur le site officiel (pages contact, carrières, mentions légales) : l’adresse doit figurer réellement sur une page web — ne l’invente pas, ne devine pas un format. Réponds uniquement par un objet JSON sur une ligne : {"email":"","source":"URL de la page où figure l’adresse","site":"URL de la page carrières ou candidature","confiance":"haute|moyenne|faible"} — email vide si introuvable.';
-  for(let k=0; k<4; k++){
-    try{ return await callGroqWithSearch(prompt, null, { light:true }); }
+  for(let k=0; ; k++){
+    try{ const txt = await callGroqWithSearch(prompt, null, { light:true }); consecutiveRateLimitHits = 0; return txt; }
     catch(e){
-      if(e && e.message==='RATE_LIMIT'){ const w = e.detail && e.detail.waitMs; if(w && w<=150000 && !svAdrStop){ await svAdrCountdown(w+1500); continue; } }
-      throw e;
+      if(!e || e.message!=='RATE_LIMIT' || k>=AUTO_RESUME_MAX || svAdrStop) throw e;
+      applyRateLimitCooldown(e);   // même calcul du délai que le scan (message Groq, en-têtes, sinon repli)
+      await svAdrCountdown();
+      if(svAdrStop) throw e;
     }
   }
-  throw new Error('RATE_LIMIT');
 }
 
 function svAdrApply(c, addr, src, r){
@@ -4377,8 +4383,9 @@ async function svAdrFixOne(en){
     let txt = '';
     try{ txt = await svAdrAsk(c, [...tried]); }
     catch(e){ const m = e && e.message;
+      if(svAdrStop) return 'stop';
       if(m==='BAD_KEY'){ svAdrLine('⚠️ Clé Groq refusée — vérifiez-la dans « Clé API ».', 'bad'); return 'stop'; }
-      if(m==='RATE_LIMIT'){ svAdrLine('⏸ Limite Groq atteinte (attente trop longue) : relancez dans quelques minutes, les corrections faites sont conservées et la recherche reprend là où elle s’est arrêtée.', 'warn'); return 'limit'; }
+      if(m==='RATE_LIMIT'){ svAdrLine('⏸ Limite Groq toujours atteinte après '+AUTO_RESUME_MAX+' reprises : relancez plus tard, les corrections faites sont conservées et la recherche reprend là où elle s’est arrêtée.', 'warn'); return 'limit'; }
       svAdrLine('   ⚠️ essai '+i+'/'+SV_ADR_TRIES+' interrompu ('+m+')', 'warn'); await svWait(1500); continue; }
     let j = null; try{ const m = /\{[\s\S]*\}/.exec(txt); if(m) j = JSON.parse(m[0]); }catch(_){}
     if(j && j.site && /^https?:\/\//.test(j.site)) site = String(j.site).replace(/[?&]utm_source=[^&\s]+/,'');
