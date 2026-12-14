@@ -23,6 +23,7 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <style>
   :root{
     --bg:#0a0e0f;
@@ -416,6 +417,8 @@
 .sv-toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--surface);border:1px solid var(--cyan);color:var(--text);padding:10px 14px;border-radius:10px;font-size:13px;z-index:300;max-width:90vw}
 .sv-from{font-size:13px;padding:8px 10px;border:1px dashed var(--border);border-radius:8px;margin-bottom:10px;word-break:break-all}
 .sv-ios [data-sv="m-eml"]{display:none}
+.adr-log{font:12.5px/1.55 ui-monospace,Menlo,Consolas,monospace;max-height:44vh;overflow:auto;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px;word-break:break-word}.adr-log .ok{color:var(--green)}.adr-log .bad{color:var(--red)}.adr-log .warn{color:#e8b339}.adr-log .dim{opacity:.65}.adr-log .hd{color:var(--cyan);font-weight:600;margin-top:4px}
+.adr-prog{font-size:12.5px;min-height:18px;margin:0 0 8px}
 .sv-site [data-sv="m-open"],.sv-site [data-sv="m-open2"],.sv-site [data-sv="m-eml"]{display:none}
 .sv-ov{padding-top:max(12px,env(safe-area-inset-top));padding-bottom:max(12px,env(safe-area-inset-bottom))}
 @supports (height:100dvh){.sv-box{max-height:calc(100dvh - 24px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))}}
@@ -686,6 +689,7 @@
 </div>
 
 <div class="sv-ov" id="svPop"><div class="sv-box"><h2>🔔 Relances à faire (<span id="svPopN">0</span>)</h2><div class="sv-body" id="svPopList"></div><div class="sv-foot"><button class="btn ghost" id="svPopLater" type="button">Plus tard aujourd’hui</button><button class="btn primary" id="svPopClose" type="button">Fermer</button></div></div></div>
+<div class="sv-ov" id="svAdr"><div class="sv-box"><h2>🔎 Adresses e-mail erronées</h2><div class="sv-body"><p class="sv-line" style="font-size:12.5px;opacity:.85;margin:0 0 8px">Contrôle la syntaxe et le domaine (serveur de messagerie) de chaque adresse du suivi, puis cherche sur le web une adresse réellement publiée par l’organisme, la contrôle à son tour et recommence (4 essais par organisme, 3 passages) jusqu’à obtenir une adresse valide. Seule l’existence du domaine est vérifiable ici : l’existence de la boîte ne se voit qu’à l’envoi (retour « 550 »), l’adresse repasse alors en « Adresse invalide » et la recherche reprend.</p><div class="adr-prog" id="svAdrProg"></div><div class="adr-log" id="svAdrLog"></div></div><div class="sv-foot"><button class="btn ghost" id="svAdrClose" type="button">Fermer</button><button class="btn ghost" id="svAdrStopBtn" type="button" style="display:none">⏹ Arrêter</button><button class="btn primary" id="svAdrGo" type="button" disabled>▶ Rechercher et corriger</button></div></div></div>
 <div class="sv-ov" id="svEd"><div class="sv-box"><h2 id="svEdTitle">Candidature</h2><div class="sv-body"><label class="sv-fld">Organisme<input id="sv-o"></label><label class="sv-fld">Adresse e-mail<input id="sv-e" type="email"></label><label class="sv-fld">Statut<select id="sv-s"></select></label><label class="sv-fld">Date d’envoi<input id="sv-d" type="date"></label><label class="sv-fld">Action / info<textarea id="sv-n" rows="3"></textarea></label></div><div class="sv-foot"><button class="btn ghost" id="svEdCancel" type="button">Annuler</button><button class="btn primary" id="svEdSave" type="button">Enregistrer</button></div></div></div>
 <div class="sv-ov" id="svMail"><div class="sv-box"><h2 id="svMailTitle">Message</h2><div class="sv-body"><div class="sv-from">De : <b>Simon JUTGÉ</b> &lt;simon.jutge@free.fr&gt;</div><label class="sv-fld">À<input id="svm-to"></label><label class="sv-fld" id="svm-bccw">Cci (copie cachée)<textarea id="svm-bcc" rows="3"></textarea></label><label class="sv-fld">Objet<input id="svm-sub"></label><label class="sv-fld">Message<textarea id="svm-body" rows="14"></textarea></label><div class="sv-note">Aperçu (lien cliquable). « Ouvrir ma messagerie » ouvre le mail tout prêt ; « Mail + lien bleu » copie le message et ouvre Mail sans texte : collez-le pour garder le lien bleu.</div><div id="svm-prev" class="sv-prev"></div><div class="sv-note" id="svm-note"></div></div><div class="sv-foot"><button class="btn ghost" data-sv="m-close" type="button">Fermer</button><button class="btn ghost" data-sv="m-copy" type="button">📋 Copier</button><button class="btn ghost" data-sv="m-eml" type="button">⬇ Brouillon .eml</button><button class="btn ghost" data-sv="m-cv" type="button">📎 CV</button><button class="btn ghost" id="svm-site" data-sv="m-site" type="button">🌐 Site</button><button class="btn secondary" id="svm-open" data-sv="m-open" type="button">✉️ Ouvrir ma messagerie</button><button class="btn ghost" data-sv="m-open2" type="button">✉️ Mail + lien bleu</button><button class="btn primary" id="svm-sent" data-sv="m-sent" type="button">✅ Marquer envoyé</button></div></div></div>
 <button id="backToTopBtn" class="back-to-top" type="button" title="Retour en haut" aria-label="Retour en haut">⬆️</button>
@@ -3837,7 +3841,7 @@ function renderSuivi(){
   ${grpHtml}
   <div class="sv-panel"><h3>À venir (30 jours)</h3>${up.length?up.map(u=>`<div class="sv-line">${frD(u.date)} · <b>${escapeHtml(u.c.o)}</b> — ${u.txt}</div>`).join(''):'<div class="sv-line">Aucune échéance dans les 30 prochains jours.</div>'}</div>
   <div class="sv-tools"><input id="svQ" type="search" placeholder="Rechercher (organisme, e-mail, info)…" value="${escapeHtml(svFilter.q)}"><select id="svSt"><option value="all">Tous les statuts</option>${SV_STATUTS.map(s=>`<option ${svFilter.st===s?'selected':''}>${s}</option>`).join('')}</select>
-  <label class="chk"><input type="checkbox" id="svDue" ${svFilter.due?'checked':''}> Relances dues</label><button class="btn primary" data-sv="add">+ Candidature</button><button class="btn ghost" data-sv="cv">📎 CV</button><button class="btn ghost" data-sv="upd" title="Vide le cache de l’appli installée puis recharge (vos données sont conservées)">🔄 v9</button><button class="btn ghost" data-sv="ads" title="Ajoute aux annonces les entreprises du suivi qui n’y sont pas">↔ Entreprises → annonces</button><button class="btn secondary" data-sv="xlsx">⬇ Excel</button><button class="btn ghost" data-sv="csv">⬇ CSV</button></div>
+  <label class="chk"><input type="checkbox" id="svDue" ${svFilter.due?'checked':''}> Relances dues</label><button class="btn primary" data-sv="add">+ Candidature</button><button class="btn ghost" data-sv="cv">📎 CV</button><button class="btn ghost" data-sv="upd" title="Vide le cache de l’appli installée puis recharge (vos données sont conservées)">🔄 v10</button><button class="btn ghost" data-sv="ads" title="Ajoute aux annonces les entreprises du suivi qui n’y sont pas">↔ Entreprises → annonces</button><button class="btn secondary" data-sv="adr" title="Contrôle les adresses e-mail et recherche les bonnes en cas d’erreur">🔎 Adresses erronées</button><button class="btn secondary" data-sv="xlsx" title="Télécharge le suivi au même format que le fichier de référence : Suivi, Stats, Légende, Mails relances, Groupes Cci">⬇ Excel</button><button class="btn ghost" data-sv="csv">⬇ CSV</button></div>
   <div class="sv-count">${rows.length} / ${tot} candidature(s)</div>
   <div class="sv-scroll"><table class="sv-table"><thead><tr><th>N°</th><th>Organisme</th><th>E-mail</th><th>Statut</th><th>Envoi</th><th>Relances</th><th>Info</th><th></th></tr></thead><tbody>${rows.map(c=>`<tr data-id="${c.id}"><td>${c.n0||''}</td><td><b>${escapeHtml(c.o)}</b></td><td>${c.e?`<a href="mailto:${escapeHtml(c.e)}">${escapeHtml(c.e)}</a>`:'—'}</td>
   <td><select data-sv="st" style="--c:${SV_COL[c.s]||'#888'}">${SV_STATUTS.map(s=>`<option ${c.s===s?'selected':''}>${s}</option>`).join('')}</select></td><td>${frD(c.d)}</td><td class="sv-rel">${chip(c)||'—'}</td><td class="sv-info">${escapeHtml((c.n||'').slice(0,140))}</td><td class="sv-act">${svStage(c)===0&&(!c.e||c.s==='À FAIRE SUR SITE')?'<button data-sv="site" title="Ouvrir le site (texte copié)">🌐</button>':''}${svStage(c)===0?'<button data-sv="done" title="Marquer comme fait">✅</button>':''}${c.h&&c.h.length?'<button data-sv="undo" title="Retour en arrière — '+svUndoLbl(c.h[c.h.length-1])+'">↩️</button>':''}${svStage(c)!==null?'<button data-sv="mail" title="Envoyer / relancer">✉️</button>':''}<button data-sv="edit" title="Modifier">✏️</button><button data-sv="del" title="Supprimer">🗑️</button></td></tr>`).join('')}</tbody></table></div>`;
@@ -3886,7 +3890,7 @@ function svCsv(){
   triggerFileDownload(new Blob(['\ufeff'+[H,...R].map(r=>r.map(csvEscape).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8;'}), 'suivi-candidatures-simon-'+fileStamp()+'.csv');
 }
 const SV_LEG = [['À ENVOYER','Candidature à envoyer (premier envoi par e-mail)'],['ENVOYÉ — OK','Candidature envoyée : relances J+10, J+25 puis J+40 comptées depuis la date d’envoi'],['À L’ÉTUDE','En cours d’étude par l’entreprise : mêmes relances'],['À RENVOYER','À renvoyer (adresse corrigée ou envoi à refaire)'],['À FAIRE SUR SITE','À déposer sur le site de l’entreprise : texte du premier envoi à coller'],['EN VEILLE','Pas de relance automatique : reprise de contact indiquée dans la colonne Action / info (ex. « à retenter en 03/2027 »)'],['ENTRETIEN','Entretien obtenu'],['ACCEPTÉ','Alternance acceptée'],['ADRESSE INVALIDE','Adresse e-mail rejetée'],['REFUS','Refus reçu']];
-function svXlsx(){
+function svXlsxBasic(){
   if(typeof XLSX==='undefined'){ svToast('Module Excel indisponible (connexion requise) — export CSV à la place.'); svCsv(); return; }
   const [H,R] = svTable(), wb = XLSX.utils.book_new();
   const add = (rows,name,w) => { const ws = XLSX.utils.aoa_to_sheet(rows); ws['!cols'] = w.map(x=>({wch:x})); XLSX.utils.book_append_sheet(wb,ws,name); };
@@ -3895,6 +3899,81 @@ function svXlsx(){
   add([['Étape','Quand','Objet','Message'],['1er envoi / site','Première candidature, par e-mail ou sur le site',SV_FIRST.subject,SV_FIRST.body],...SV_MAILS.map((m,i)=>['Relance '+(i+1),'J+'+SV_J[i]+' après l’envoi',m.subject,m.body])],'Mails relances',[16,28,60,110]);
   add([['Étape','Date de relance','Lot','Destinataires','Cci (à coller dans le champ copie cachée)'],...svGroups().map(g=>[g.k===0?'Envoi initial':'Relance '+g.k,g.k===0?'à envoyer':frD(g.due),g.part,g.items.length,g.items.map(x=>x.e).join('; ')])],'Groupes Cci',[16,16,8,14,120]);
   triggerFileDownload(new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}), 'suivi-candidatures-simon-'+fileStamp()+'.xlsx');
+}
+
+/* ---------- Export Excel fidèle au fichier de référence (Suivi · Stats · Légende · Mails relances · Groupes Cci) — ExcelJS pour la mise en forme ---------- */
+const SV_FILL = {'ENVOYÉ — OK':'FFC6EFCE','À RENVOYER':'FFF4B183','À FAIRE SUR SITE':'FFD9EAF7','À L’ÉTUDE':'FFFFFF00','ADRESSE INVALIDE':'FFFF0000','À ENVOYER':'FFFFE699','ENTRETIEN':'FFBDD7EE','ACCEPTÉ':'FF00B050'};
+async function svXlsx(){
+  if(typeof ExcelJS==='undefined'){ svToast('Module Excel mis en forme indisponible (connexion requise) — export simplifié à la place.'); svXlsxBasic(); return; }
+  try{
+    const list = svList(), wb = new ExcelJS.Workbook(); wb.creator = 'Radar alternance — Simon JUTGÉ'; wb.created = new Date();
+    const solid = argb => ({ type:'pattern', pattern:'solid', fgColor:{ argb } });
+    const head = row => row.eachCell(c => { c.font = { bold:true }; c.fill = solid('FFD9EAF7'); c.alignment = { wrapText:true, vertical:'top' }; });
+    const D = iso => iso && iso!=='x' ? new Date(iso+'T12:00:00') : null;       // midi : pas de décalage de fuseau
+    const widths = (ws, w) => w.forEach((x,i) => { ws.getColumn(i+1).width = x; });
+    const colorStatus = (cell, st) => { const f = SV_FILL[st]; if(!f) return; cell.fill = solid(f); if(st==='ADRESSE INVALIDE') cell.font = { bold:true, color:{ argb:'FFFFFFFF' } }; };
+
+    /* --- Suivi --- */
+    const ws = wb.addWorksheet('Suivi', { views:[{ state:'frozen', ySplit:1 }] });
+    widths(ws, [7,32,36,22,14,55,19,19,19,14,14,14]);
+    head(ws.addRow(['N°','Organisme','Adresse e-mail','Statut','Date','Action / info','Date suivi 1 (J+10)','Date suivi 2 (J+25)','Date suivi 3 (J+40)','Relance 1','Relance 2','Relance 3']));
+    list.forEach((c,i) => {
+      const dd = k => c['d'+k] || (c.d && SV_ACTIF.includes(c.s) ? addDays(c.d, SV_J[k-1]) : ''), rr = k => c['r'+k] && c['r'+k]!=='x' ? c['r'+k] : '';
+      const row = ws.addRow([c.n0||i+1, c.o, c.e||'', c.s, D(c.d), c.n||'', D(dd(1)), D(dd(2)), D(dd(3)), D(rr(1)), D(rr(2)), D(rr(3))]);
+      row.alignment = { vertical:'top', wrapText:true };
+      [5,7,8,9,10,11,12].forEach(k => { row.getCell(k).numFmt = 'dd/mm/yyyy'; });
+      colorStatus(row.getCell(4), c.s);
+    });
+    ws.autoFilter = { from:'A1', to:{ row:Math.max(2,list.length+1), column:12 } };
+
+    /* --- Stats (formules vivantes, avec résultat déjà calculé pour les lecteurs qui ne recalculent pas) --- */
+    const st = wb.addWorksheet('Stats'); widths(st, [28,12,12]);
+    st.getCell('A1').value = 'Statistiques du suivi'; st.getCell('A1').font = { bold:true, size:14 };
+    st.getCell('A2').value = 'Calculées automatiquement à partir de la colonne Statut de l’onglet Suivi.'; st.getCell('A2').font = { italic:true };
+    head(st.getRow(4)); ['Statut','Nombre','% du total'].forEach((t,i) => { st.getCell(4,i+1).value = t; }); head(st.getRow(4));
+    const total = list.length, first = 5, last = first + SV_STATUTS.length - 1, other = last + 1, tot = last + 2;
+    let listed = 0;
+    SV_STATUTS.forEach((s,i) => {
+      const r = first + i, n = list.filter(c => String(c.s||'').trim()===s).length; listed += n;
+      st.getCell(r,1).value = s; colorStatus(st.getCell(r,1), s);
+      st.getCell(r,2).value = { formula:`SUMPRODUCT(--(TRIM(Suivi!$D$2:$D$2000)=$A${r}))`, result:n };
+      st.getCell(r,3).value = { formula:`IF($B$${tot}=0,0,B${r}/$B$${tot})`, result: total ? n/total : 0 }; st.getCell(r,3).numFmt = '0.0%';
+    });
+    st.getCell(other,1).value = 'Autres statuts';
+    st.getCell(other,2).value = { formula:`B${tot}-SUM(B${first}:B${last})`, result: total - listed };
+    st.getCell(other,3).value = { formula:`IF($B$${tot}=0,0,B${other}/$B$${tot})`, result: total ? (total-listed)/total : 0 }; st.getCell(other,3).numFmt = '0.0%';
+    st.getCell(tot,1).value = 'TOTAL';
+    st.getCell(tot,2).value = { formula:'COUNTA(Suivi!$B$2:$B$2000)', result:total };
+    st.getCell(tot,3).value = { formula:`IF($B$${tot}=0,0,B${tot}/$B$${tot})`, result: total ? 1 : 0 }; st.getCell(tot,3).numFmt = '0.0%';
+    [1,2,3].forEach(k => { st.getCell(tot,k).font = { bold:true }; });
+    st.getCell(tot+2,1).value = 'TOTAL = nombre d’organismes de l’onglet Suivi ; « Autres statuts » = TOTAL moins les statuts listés.'; st.getCell(tot+2,1).font = { italic:true };
+    const dueN = svDue().length, adrN = list.filter(c => c.s==='ADRESSE INVALIDE').length;
+    st.getCell(tot+4,1).value = 'Relances à faire aujourd’hui'; st.getCell(tot+4,2).value = dueN;
+    st.getCell(tot+5,1).value = 'Adresses e-mail à corriger'; st.getCell(tot+5,2).value = adrN;
+
+    /* --- Légende + journal de mise à jour --- */
+    const lg = wb.addWorksheet('Légende'); widths(lg, [26,95]);
+    head(lg.addRow(['Statut','Signification']));
+    SV_LEG.forEach(r => { const row = lg.addRow(r); row.alignment = { vertical:'top', wrapText:true }; colorStatus(row.getCell(1), r[0]); });
+    lg.addRow([]); lg.addRow(['MISE À JOUR']).getCell(1).font = { bold:true };
+    lg.addRow(['Export du '+frD(todayISO())+' : '+total+' candidature(s), '+dueN+' relance(s) à faire, '+adrN+' adresse(s) à corriger.']);
+    list.forEach(c => (c.adrLog||[]).forEach(l => lg.addRow([c.o+' : adresse corrigée le '+frD(l.at)+' ('+(l.old||'—')+' → '+l.neu+(l.src?', '+l.src:'')+').'])));
+
+    /* --- Mails relances --- */
+    const ml = wb.addWorksheet('Mails relances', { views:[{ state:'frozen', ySplit:1 }] }); widths(ml, [16,26,58,105]);
+    head(ml.addRow(['Relance','Échéance','Objet','Texte']));
+    [['1er envoi / site','Première candidature, par e-mail ou sur le site',SV_FIRST.subject,SV_FIRST.body], ...SV_MAILS.map((m,i) => ['Relance '+(i+1),'J+'+SV_J[i]+' après l’envoi',m.subject,m.body])]
+      .forEach(r => { const row = ml.addRow(r); row.alignment = { vertical:'top', wrapText:true }; });
+
+    /* --- Groupes Cci --- */
+    const gc = wb.addWorksheet('Groupes Cci', { views:[{ state:'frozen', ySplit:1 }] }); widths(gc, [18,16,8,14,120]);
+    head(gc.addRow(['Étape','Date de relance','Lot','Destinataires','Cci (à coller dans le champ copie cachée)']));
+    svGroups().forEach(g => { const row = gc.addRow([g.k===0?'Envoi initial':'Relance '+g.k, g.k===0?'à envoyer':frD(g.due), g.part, g.items.length, g.items.map(x=>x.e).join('; ')]); row.alignment = { vertical:'top', wrapText:true }; });
+
+    const buf = await wb.xlsx.writeBuffer(), d = new Date();
+    await triggerFileDownload(new Blob([buf], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'Suivi_Candidatures_Simon_JUTGE_2027_FINAL_'+pad2(d.getDate())+'-'+pad2(d.getMonth()+1)+'-'+d.getFullYear()+'.xlsx');
+    svToast('⬇ Suivi téléchargé — '+total+' candidatures · mêmes onglets et mise en forme que le fichier de référence');
+  }catch(err){ console.error('Export Excel', err); svToast('Export mis en forme impossible ('+(err && err.message || err)+') — export simplifié à la place.'); svXlsxBasic(); }
 }
 
 /* ---------- Envoi : 1er envoi / site / relances / groupes Cci / mails personnalisés ---------- */
@@ -4182,6 +4261,189 @@ function svGroupsHtml(){
   return `<div class="sv-panel"><h3>👥 Envois groupés — copie cachée <label class="sv-max">max / mail <input type="number" id="svMax" min="2" max="50" value="${svMax}"></label></h3><div class="sv-gl">`+(svGrp.length ? svGrp.map((g,i)=>`<div class="sv-grp"><div><b>${g.k===0?'Envoi initial / à renvoyer':'Relance '+g.k+' (J+'+SV_J[g.k-1]+')'}</b> · ${g.k===0?'à envoyer':(g.due<=t?'échue le ':'prévue le ')+frD(g.due)}${g.part?' · lot '+g.part:''} <span class="sv-chip">${g.items.length} dest.</span><small>${g.items.slice(0,4).map(x=>escapeHtml(x.o)).join(', ')}${g.items.length>4?'…':''}</small></div><button class="btn secondary" data-sv="g-open" data-g="${i}">✉️ Préparer</button></div>`).join('') : '<div class="sv-line">Aucun groupe à envoyer pour le moment.</div>')+'</div></div>';
 }
 
+/* ---------- Adresses e-mail erronées : contrôle (syntaxe + domaine MX) puis recherche web jusqu'à obtenir une adresse valide ---------- */
+const SV_MAIL_RX = /^[a-z0-9][a-z0-9._%+'-]*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i;
+const SV_ADR_CLOSED = ['REFUS','EN VEILLE','ENTRETIEN','ACCEPTÉ'];                       // dossiers clos : on ne touche pas à leur adresse
+const SV_BADNOTE_RX = /invalide|rejet|incorrect|erron|inexistant|introuvable|non remis|undeliverable|address rejected|\b550\b|bounce/i;
+const SV_FIXNOTE_RX = /corrig|bonne adresse|alternative|nouvelle adresse/i;
+const SV_ADR_TRIES = 4, SV_ADR_PASSES = 3;
+const svMxCache = new Map();
+let svAdrBusy = false, svAdrStop = false;
+const svWait = ms => new Promise(r => setTimeout(r, ms));
+const svMails = s => (String(s||'').match(/[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || []).map(x => x.toLowerCase().replace(/\.+$/,''));
+const svAdrLine = (t, cls) => { const L = $id('svAdrLog'); if(!L) return; const d = document.createElement('div'); if(cls) d.className = cls; d.textContent = t; L.appendChild(d); L.scrollTop = L.scrollHeight; };
+const svAdrProg = t => { const p = $id('svAdrProg'); if(p) p.textContent = t || ''; };
+
+/* DNS-over-HTTPS (Google puis Cloudflare) : répond « le domaine existe-t-il et reçoit-il du courrier ? » */
+async function svDoh(name, type){
+  const q = '?name='+encodeURIComponent(name)+'&type='+type;
+  for(const u of ['https://dns.google/resolve'+q, 'https://cloudflare-dns.com/dns-query'+q]){
+    try{
+      const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 7000);
+      const r = await fetch(u, { headers:{ accept:'application/dns-json' }, signal:ctl.signal }); clearTimeout(t);
+      if(r.ok) return await r.json();
+    }catch(_){ /* essaie le résolveur suivant */ }
+  }
+  return null;
+}
+async function svDomainOk(domain){
+  domain = domain.toLowerCase(); if(svMxCache.has(domain)) return svMxCache.get(domain);
+  let res; const mx = await svDoh(domain, 'MX');
+  if(!mx) res = { ok:null, why:'contrôle DNS indisponible' };
+  else if(mx.Status===3) res = { ok:false, why:'domaine « '+domain+' » inexistant' };
+  else {
+    const rec = (mx.Answer||[]).filter(a => a.type===15);
+    if(rec.length) res = rec.every(a => /^\s*0\s+\.?\s*$/.test(a.data||'')) ? { ok:false, why:'domaine « '+domain+' » n’accepte aucun courrier' } : { ok:true, why:'MX' };
+    else { const a = await svDoh(domain, 'A'); res = !a ? { ok:null, why:'contrôle DNS indisponible' } : (a.Answer||[]).some(x => x.type===1) ? { ok:true, why:'A' } : { ok:false, why:'domaine « '+domain+' » sans serveur de messagerie' }; }
+  }
+  if(res.ok!==null) svMxCache.set(domain, res);
+  return res;
+}
+async function svMailCheck(addr){
+  addr = String(addr||'').trim();
+  if(!SV_MAIL_RX.test(addr)) return { ok:false, why:'syntaxe invalide' };
+  return svDomainOk(addr.split('@')[1]);
+}
+
+/* Diagnostic : renvoie [{c, reasons, cands}] pour chaque candidature dont l'adresse est à corriger */
+async function svAdrDiagnose(){
+  const list = svList().filter(c => !SV_ADR_CLOSED.includes(c.s)), out = [], doms = new Set();
+  list.forEach(c => { const e = (c.e||'').trim(); if(SV_MAIL_RX.test(e)) doms.add(e.split('@')[1].toLowerCase()); });
+  const q = [...doms]; let qi = 0;
+  await Promise.all(Array.from({ length:6 }, async () => { while(qi < q.length) await svDomainOk(q[qi++]); }));   // 6 résolutions DNS en parallèle
+  for(const c of list){
+    const e = (c.e||'').trim().toLowerCase(), reasons = [], cands = [], n = c.n||'', mark = c.adrChk && c.adrChk===e;
+    if(!e){ if(c.s==='ADRESSE INVALIDE') reasons.push('aucune adresse enregistrée'); }
+    else {
+      if(!SV_MAIL_RX.test(e)) reasons.push('syntaxe invalide');
+      else { const r = await svDomainOk(e.split('@')[1]); if(r.ok===false) reasons.push(r.why); }
+      if(!mark){
+        if(c.s==='ADRESSE INVALIDE') reasons.push('signalée invalide');
+        else if(SV_BADNOTE_RX.test(n) && !SV_FIXNOTE_RX.test(n) && !n.toLowerCase().includes(e)) reasons.push('rejet signalé dans la note');
+        const na = svMails(n);
+        if(SV_FIXNOTE_RX.test(n) && na.length && !na.includes(e)){ reasons.push('la note indique une autre adresse'); const lastA = na.filter(x => x!==e).pop(); if(lastA) cands.push(lastA); }   // la dernière adresse citée = la « bonne » (les précédentes sont les rejetées)
+      }
+    }
+    if(reasons.length) out.push({ c, reasons:[...new Set(reasons)], cands });
+  }
+  return out;
+}
+
+/* Question à Groq (recherche web) ; patiente si la limite est courte, sinon remonte RATE_LIMIT */
+async function svAdrCountdown(ms){
+  const end = Date.now() + ms;
+  while(Date.now() < end && !svAdrStop){ svAdrProg('⏳ Limite Groq : reprise automatique dans '+Math.ceil((end-Date.now())/1000)+' s…'); await svWait(1000); }
+  svAdrProg('');
+}
+async function svAdrAsk(c, tried){
+  const prompt = 'Organisme : « '+c.o+' » (Rennes / Bretagne, informatique ou cybersécurité). Je cherche l’adresse e-mail à laquelle envoyer une candidature spontanée d’alternance (recrutement, RH, jobs ou contact). Adresses déjà essayées et refusées : '+(tried.join(', ')||'aucune')+'. Cherche sur le site officiel (pages contact, carrières, mentions légales) : l’adresse doit figurer réellement sur une page web — ne l’invente pas, ne devine pas un format. Réponds uniquement par un objet JSON sur une ligne : {"email":"","source":"URL de la page où figure l’adresse","site":"URL de la page carrières ou candidature","confiance":"haute|moyenne|faible"} — email vide si introuvable.';
+  for(let k=0; k<4; k++){
+    try{ return await callGroqWithSearch(prompt, null, { light:true }); }
+    catch(e){
+      if(e && e.message==='RATE_LIMIT'){ const w = e.detail && e.detail.waitMs; if(w && w<=150000 && !svAdrStop){ await svAdrCountdown(w+1500); continue; } }
+      throw e;
+    }
+  }
+  throw new Error('RATE_LIMIT');
+}
+
+function svAdrApply(c, addr, src, r){
+  const old = c.e||'', oldN = c.n||'', prevS = c.s;
+  svSnap(c,-1); const h = c.h[c.h.length-1]; h.e = old; h.n = oldN;             // ↩️ restaure statut, adresse et note
+  c.adrLog = (c.adrLog||[]).concat({ at:todayISO(), old, neu:addr, src:src||'' }).slice(-5);
+  c.e = addr; c.adrChk = addr; delete c.adrTried;
+  if(['ADRESSE INVALIDE','ENVOYÉ — OK','À L’ÉTUDE'].includes(prevS)) c.s = 'À RENVOYER';
+  c.n = 'Adresse corrigée le '+frD(todayISO())+' : '+(old||'—')+' → '+addr+(src && src!=='adresse indiquée dans la note' ? ' (source : '+src+')' : '')+(r && r.ok===null ? ' — domaine non vérifié' : ' — domaine vérifié')+(oldN ? ' · ' + oldN : '');
+  if(c.s!==prevS) svSyncAdStatus(c,false);
+}
+function svAdrGiveUp(c, tried, site){
+  c.adrTried = tried.slice(-12);
+  const prevS = c.s, has = (c.n||'').includes('aucune adresse fiable');
+  if(site && ['ADRESSE INVALIDE','À RENVOYER','ENVOYÉ — OK','À L’ÉTUDE','À ENVOYER'].includes(prevS)){ c.s = 'À FAIRE SUR SITE'; c.adrChk = (c.e||'').toLowerCase(); }   // acheminé vers le site : n'est plus signalé
+  else if(['ENVOYÉ — OK','À L’ÉTUDE'].includes(prevS)) c.s = 'ADRESSE INVALIDE';
+  if(!has) c.n = 'Recherche d’adresse du '+frD(todayISO())+' : aucune adresse fiable trouvée'+(site ? ' — postuler via le site : '+site : '')+((c.n||'') ? ' · ' + c.n : '');
+  if(c.s!==prevS) svSyncAdStatus(c,false);
+}
+
+async function svAdrFixOne(en){
+  const c = en.c, tried = new Set([(c.e||'').toLowerCase(), ...(c.adrTried||[])].filter(Boolean));
+  const check = async (a, src) => {
+    a = String(a||'').trim().toLowerCase().replace(/^mailto:/,''); if(!a || tried.has(a)) return false; tried.add(a);
+    const r = await svMailCheck(a);
+    if(r.ok===false){ svAdrLine('   ✗ '+a+' — '+r.why, 'bad'); return false; }
+    svAdrApply(c, a, src, r); scheduleSave(); await persistState(); renderSuivi();
+    svAdrLine('   ✓ '+a+(r.ok===null ? ' (domaine non vérifié)' : ' — domaine vérifié')+' → statut « '+c.s+' »', 'ok'); return true;
+  };
+  for(const a of en.cands){ if(await check(a, 'adresse indiquée dans la note')) return 'ok'; }
+  let site = '';
+  for(let i=1; i<=SV_ADR_TRIES; i++){
+    if(svAdrStop) return 'stop';
+    let txt = '';
+    try{ txt = await svAdrAsk(c, [...tried]); }
+    catch(e){ const m = e && e.message;
+      if(m==='BAD_KEY'){ svAdrLine('⚠️ Clé Groq refusée — vérifiez-la dans « Clé API ».', 'bad'); return 'stop'; }
+      if(m==='RATE_LIMIT'){ svAdrLine('⏸ Limite Groq atteinte (attente trop longue) : relancez dans quelques minutes, les corrections faites sont conservées et la recherche reprend là où elle s’est arrêtée.', 'warn'); return 'limit'; }
+      svAdrLine('   ⚠️ essai '+i+'/'+SV_ADR_TRIES+' interrompu ('+m+')', 'warn'); await svWait(1500); continue; }
+    let j = null; try{ const m = /\{[\s\S]*\}/.exec(txt); if(m) j = JSON.parse(m[0]); }catch(_){}
+    if(j && j.site && /^https?:\/\//.test(j.site)) site = String(j.site).replace(/[?&]utm_source=[^&\s]+/,'');
+    const cand = j && j.email ? String(j.email).trim().toLowerCase() : '', src = j && j.source ? String(j.source).trim() : '';
+    if(!cand){ svAdrLine('   · essai '+i+'/'+SV_ADR_TRIES+' : aucune adresse publiée trouvée', 'dim'); continue; }
+    if(!src){ tried.add(cand); svAdrLine('   ✗ '+cand+' — aucune page source citée, rejetée', 'bad'); continue; }
+    if(await check(cand, src)) return 'ok';
+  }
+  svAdrGiveUp(c, [...tried], site); scheduleSave(); await persistState(); renderSuivi();
+  svAdrLine('   ⛔ '+c.o+' : aucune adresse fiable après '+SV_ADR_TRIES+' essais'+(site ? ' — passé en « '+c.s+' » avec le lien du site' : ''), 'warn');
+  return 'giveup';
+}
+
+/* Fenêtre : ouverture = diagnostic seul ; « Rechercher et corriger » = boucle jusqu'à des adresses valides */
+function svAdrButtons(run){
+  $id('svAdrStopBtn').style.display = run ? '' : 'none'; $id('svAdrGo').disabled = run || !svAdrPending; $id('svAdrClose').disabled = false;
+}
+let svAdrPending = 0;
+async function svAdrOpen(){
+  $id('svAdr').classList.add('open'); if(svAdrBusy) return;
+  $id('svAdrLog').textContent = ''; svAdrProg('⏳ Contrôle des adresses (syntaxe + domaine)…'); svAdrPending = 0; svAdrButtons(false);
+  ensureSuivi();
+  const iss = await svAdrDiagnose(); svAdrPending = iss.length; svAdrProg('');
+  if(!iss.length) svAdrLine('✅ Les '+svList().filter(c=>!SV_ADR_CLOSED.includes(c.s) && c.e).length+' adresses contrôlées passent la syntaxe et le contrôle du domaine. Rien à corriger.', 'ok');
+  else { svAdrLine(iss.length+' adresse(s) à corriger :', 'hd'); iss.forEach(en => svAdrLine('• '+en.c.o+' — '+(en.c.e||'(aucune)')+' — '+en.reasons.join(', '), 'warn')); }
+  svAdrButtons(false); $id('svAdrGo').textContent = iss.length ? '▶ Rechercher et corriger ('+iss.length+')' : '✅ Rien à corriger';
+}
+async function svAdrRun(){
+  if(svAdrBusy) return;
+  if(!groqApiKey){ svAdrLine('⚠️ Clé Groq absente : renseignez-la (🔑 Clé API) pour la recherche web.', 'bad'); try{ openKeyModal(); }catch(_){} return; }
+  svAdrBusy = true; svAdrStop = false; svAdrButtons(true); ensureSuivi();
+  let fixed = 0, stuck = 0; const gaveUp = new Set();
+  try{
+    for(let pass=1; pass<=SV_ADR_PASSES && !svAdrStop; pass++){
+      svAdrLine('— Passage '+pass+'/'+SV_ADR_PASSES+' : contrôle des adresses…', 'hd'); svAdrProg('⏳ Contrôle en cours…');
+      const all = await svAdrDiagnose(), iss = all.filter(en => !gaveUp.has(en.c.id)); svAdrProg('');
+      if(!iss.length){ svAdrLine(all.length ? '· Plus rien à essayer pour les '+all.length+' adresse(s) restantes (voir ci-dessus).' : '✅ Toutes les adresses contrôlées sont valides.', all.length ? 'dim' : 'ok'); break; }
+      svAdrLine(iss.length+' adresse(s) à traiter.'); let progress = 0;
+      for(let i=0; i<iss.length && !svAdrStop; i++){
+        const en = iss[i]; svAdrProg('Recherche '+(i+1)+'/'+iss.length+' — '+en.c.o);
+        svAdrLine('🔎 '+en.c.o+' — '+(en.c.e||'(aucune adresse)')+' ('+en.reasons.join(', ')+')', 'hd');
+        const res = await svAdrFixOne(en);
+        if(res==='ok'){ fixed++; progress++; } else if(res==='giveup'){ gaveUp.add(en.c.id); stuck++; } else { svAdrStop = true; }
+      }
+      svAdrProg('');
+      if(!progress) break;                                    // aucun progrès : inutile de refaire un passage
+    }
+  }catch(e){ console.error('Adresses', e); svAdrLine('⚠️ Erreur : '+(e && e.message || e), 'bad'); }
+  svAdrBusy = false; svAdrProg('');
+  const left = (await svAdrDiagnose()).length; svAdrPending = left; renderSuivi();
+  svAdrLine('— Terminé : '+fixed+' adresse(s) corrigée(s)'+(stuck ? ', '+stuck+' sans adresse fiable trouvée' : '')+(left ? ' · '+left+' encore à traiter' : ' · toutes les adresses contrôlées sont valides')+'.', left ? 'warn' : 'ok');
+  svAdrButtons(false); $id('svAdrGo').textContent = left ? '▶ Reprendre ('+left+')' : '✅ Rien à corriger';
+  if(fixed) svToast('✅ '+fixed+' adresse(s) corrigée(s) — statut « À RENVOYER » : prêtes à être renvoyées');
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('#svAdrGo,#svAdrStopBtn,#svAdrClose'); if(!t) return;
+  if(t.id==='svAdrGo') svAdrRun();
+  else if(t.id==='svAdrStopBtn'){ svAdrStop = true; svAdrLine('⏹ Arrêt demandé…', 'warn'); }
+  else $id('svAdr').classList.remove('open');
+});
+
 /* ---------- Événements (délégation) ---------- */
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-view],[data-sv],.sv-apply-btn,#svBell,#dedupeBtn,#svPopClose,#svPopLater,#svEdCancel,#svEdSave'); if(!t) return;
@@ -4196,7 +4458,7 @@ document.addEventListener('click', e => {
   const act = t.dataset.sv;
   if(act && act.startsWith('m-')){ svMailAct(act); return; }
   if(act==='g-open'){ svMailGroup(+t.dataset.g); return; }
-  if(act==='popup'){ svPopup(true); return; } if(act==='add'){ svOpenEdit(null); return; } if(act==='csv'){ svCsv(); return; } if(act==='xlsx'){ svXlsx(); return; } if(act==='cv'){ svCv(); return; }
+  if(act==='popup'){ svPopup(true); return; } if(act==='add'){ svOpenEdit(null); return; } if(act==='csv'){ svCsv(); return; } if(act==='xlsx'){ svXlsx(); return; } if(act==='adr'){ svAdrOpen(); return; } if(act==='cv'){ svCv(); return; }
     if(act==='upd'){ (async()=>{ try{ await Promise.all((await navigator.serviceWorker.getRegistrations()).map(r=>r.unregister())); }catch(_){} try{ await Promise.all((await caches.keys()).map(k=>caches.delete(k))); }catch(_){} location.reload(); })(); return; } if(act==='ads'){ svAdsBtn(); return; }
   const row = t.closest('[data-id]'), c = row && svList().find(x=>x.id===row.dataset.id); if(!c) return; ensureSuivi();
   const k = row.dataset.k ? +row.dataset.k : svStage(c);
