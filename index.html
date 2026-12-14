@@ -689,7 +689,7 @@
 </div>
 
 <div class="sv-ov" id="svPop"><div class="sv-box"><h2>🔔 Relances à faire (<span id="svPopN">0</span>)</h2><div class="sv-body" id="svPopList"></div><div class="sv-foot"><button class="btn ghost" id="svPopLater" type="button">Plus tard aujourd’hui</button><button class="btn primary" id="svPopClose" type="button">Fermer</button></div></div></div>
-<div class="sv-ov" id="svAdr"><div class="sv-box"><h2>🔎 Adresses e-mail erronées</h2><div class="sv-body"><p class="sv-line" style="font-size:12.5px;opacity:.85;margin:0 0 8px">Contrôle la syntaxe et le domaine (serveur de messagerie) de chaque adresse du suivi, puis cherche sur le web une adresse réellement publiée par l’organisme, la contrôle à son tour et recommence (4 essais par organisme, 3 passages) jusqu’à obtenir une adresse valide. Seule l’existence du domaine est vérifiable ici : l’existence de la boîte ne se voit qu’à l’envoi (retour « 550 »), l’adresse repasse alors en « Adresse invalide » et la recherche reprend.</p><div class="adr-prog" id="svAdrProg"></div><div class="adr-log" id="svAdrLog"></div></div><div class="sv-foot"><button class="btn ghost" id="svAdrClose" type="button">Fermer</button><button class="btn ghost" id="svAdrStopBtn" type="button" style="display:none">⏹ Arrêter</button><button class="btn primary" id="svAdrGo" type="button" disabled>▶ Rechercher et corriger</button></div></div></div>
+<div class="sv-ov" id="svAdr"><div class="sv-box"><h2>🔎 Adresses e-mail invalides</h2><div class="sv-body"><p class="sv-line" style="font-size:12.5px;opacity:.85;margin:0 0 8px">Traite uniquement les candidatures dont le statut est « ADRESSE INVALIDE » : l’adresse est contrôlée (syntaxe et domaine), puis une adresse réellement publiée par l’organisme est recherchée sur le web et contrôlée à son tour, jusqu’à obtenir une adresse valide (4 essais par organisme, 3 passages). Une adresse corrigée passe en « À RENVOYER ». Toutes les autres candidatures (envoyées, à l’étude, à renvoyer…) ne sont ni contrôlées ni modifiées. Seule l’existence du domaine est vérifiable ici : l’existence de la boîte ne se voit qu’à l’envoi (retour « 550 ») — remettez alors la candidature en « ADRESSE INVALIDE » pour relancer la recherche.</p><div class="adr-prog" id="svAdrProg"></div><div class="adr-log" id="svAdrLog"></div></div><div class="sv-foot"><button class="btn ghost" id="svAdrClose" type="button">Fermer</button><button class="btn ghost" id="svAdrStopBtn" type="button" style="display:none">⏹ Arrêter</button><button class="btn primary" id="svAdrGo" type="button" disabled>▶ Rechercher et corriger</button></div></div></div>
 <div class="sv-ov" id="svEd"><div class="sv-box"><h2 id="svEdTitle">Candidature</h2><div class="sv-body"><label class="sv-fld">Organisme<input id="sv-o"></label><label class="sv-fld">Adresse e-mail<input id="sv-e" type="email"></label><label class="sv-fld">Statut<select id="sv-s"></select></label><label class="sv-fld">Date d’envoi<input id="sv-d" type="date"></label><label class="sv-fld">Action / info<textarea id="sv-n" rows="3"></textarea></label></div><div class="sv-foot"><button class="btn ghost" id="svEdCancel" type="button">Annuler</button><button class="btn primary" id="svEdSave" type="button">Enregistrer</button></div></div></div>
 <div class="sv-ov" id="svMail"><div class="sv-box"><h2 id="svMailTitle">Message</h2><div class="sv-body"><div class="sv-from">De : <b>Simon JUTGÉ</b> &lt;simon.jutge@free.fr&gt;</div><label class="sv-fld">À<input id="svm-to"></label><label class="sv-fld" id="svm-bccw">Cci (copie cachée)<textarea id="svm-bcc" rows="3"></textarea></label><label class="sv-fld">Objet<input id="svm-sub"></label><label class="sv-fld">Message<textarea id="svm-body" rows="14"></textarea></label><div class="sv-note">Aperçu (lien cliquable). « Ouvrir ma messagerie » ouvre le mail tout prêt ; « Mail + lien bleu » copie le message et ouvre Mail sans texte : collez-le pour garder le lien bleu.</div><div id="svm-prev" class="sv-prev"></div><div class="sv-note" id="svm-note"></div></div><div class="sv-foot"><button class="btn ghost" data-sv="m-close" type="button">Fermer</button><button class="btn ghost" data-sv="m-copy" type="button">📋 Copier</button><button class="btn ghost" data-sv="m-eml" type="button">⬇ Brouillon .eml</button><button class="btn ghost" data-sv="m-cv" type="button">📎 CV</button><button class="btn ghost" id="svm-site" data-sv="m-site" type="button">🌐 Site</button><button class="btn secondary" id="svm-open" data-sv="m-open" type="button">✉️ Ouvrir ma messagerie</button><button class="btn ghost" data-sv="m-open2" type="button">✉️ Mail + lien bleu</button><button class="btn primary" id="svm-sent" data-sv="m-sent" type="button">✅ Marquer envoyé</button></div></div></div>
 <button id="backToTopBtn" class="back-to-top" type="button" title="Retour en haut" aria-label="Retour en haut">⬆️</button>
@@ -3841,7 +3841,7 @@ function renderSuivi(){
   ${grpHtml}
   <div class="sv-panel"><h3>À venir (30 jours)</h3>${up.length?up.map(u=>`<div class="sv-line">${frD(u.date)} · <b>${escapeHtml(u.c.o)}</b> — ${u.txt}</div>`).join(''):'<div class="sv-line">Aucune échéance dans les 30 prochains jours.</div>'}</div>
   <div class="sv-tools"><input id="svQ" type="search" placeholder="Rechercher (organisme, e-mail, info)…" value="${escapeHtml(svFilter.q)}"><select id="svSt"><option value="all">Tous les statuts</option>${SV_STATUTS.map(s=>`<option ${svFilter.st===s?'selected':''}>${s}</option>`).join('')}</select>
-  <label class="chk"><input type="checkbox" id="svDue" ${svFilter.due?'checked':''}> Relances dues</label><button class="btn primary" data-sv="add">+ Candidature</button><button class="btn ghost" data-sv="cv">📎 CV</button><button class="btn ghost" data-sv="upd" title="Vide le cache de l’appli installée puis recharge (vos données sont conservées)">🔄 v10</button><button class="btn ghost" data-sv="ads" title="Ajoute aux annonces les entreprises du suivi qui n’y sont pas">↔ Entreprises → annonces</button><button class="btn secondary" data-sv="adr" title="Contrôle les adresses e-mail et recherche les bonnes en cas d’erreur">🔎 Adresses erronées</button><button class="btn secondary" data-sv="xlsx" title="Télécharge le suivi au même format que le fichier de référence : Suivi, Stats, Légende, Mails relances, Groupes Cci">⬇ Excel</button><button class="btn ghost" data-sv="csv">⬇ CSV</button></div>
+  <label class="chk"><input type="checkbox" id="svDue" ${svFilter.due?'checked':''}> Relances dues</label><button class="btn primary" data-sv="add">+ Candidature</button><button class="btn ghost" data-sv="cv">📎 CV</button><button class="btn ghost" data-sv="upd" title="Vide le cache de l’appli installée puis recharge (vos données sont conservées)">🔄 v11</button><button class="btn ghost" data-sv="ads" title="Ajoute aux annonces les entreprises du suivi qui n’y sont pas">↔ Entreprises → annonces</button><button class="btn secondary" data-sv="adr" title="Corrige les adresses des candidatures marquées « ADRESSE INVALIDE » (les autres ne sont pas touchées)">🔎 Adresses invalides</button><button class="btn secondary" data-sv="xlsx" title="Télécharge le suivi au même format que le fichier de référence : Suivi, Stats, Légende, Mails relances, Groupes Cci">⬇ Excel</button><button class="btn ghost" data-sv="csv">⬇ CSV</button></div>
   <div class="sv-count">${rows.length} / ${tot} candidature(s)</div>
   <div class="sv-scroll"><table class="sv-table"><thead><tr><th>N°</th><th>Organisme</th><th>E-mail</th><th>Statut</th><th>Envoi</th><th>Relances</th><th>Info</th><th></th></tr></thead><tbody>${rows.map(c=>`<tr data-id="${c.id}"><td>${c.n0||''}</td><td><b>${escapeHtml(c.o)}</b></td><td>${c.e?`<a href="mailto:${escapeHtml(c.e)}">${escapeHtml(c.e)}</a>`:'—'}</td>
   <td><select data-sv="st" style="--c:${SV_COL[c.s]||'#888'}">${SV_STATUTS.map(s=>`<option ${c.s===s?'selected':''}>${s}</option>`).join('')}</select></td><td>${frD(c.d)}</td><td class="sv-rel">${chip(c)||'—'}</td><td class="sv-info">${escapeHtml((c.n||'').slice(0,140))}</td><td class="sv-act">${svStage(c)===0&&(!c.e||c.s==='À FAIRE SUR SITE')?'<button data-sv="site" title="Ouvrir le site (texte copié)">🌐</button>':''}${svStage(c)===0?'<button data-sv="done" title="Marquer comme fait">✅</button>':''}${c.h&&c.h.length?'<button data-sv="undo" title="Retour en arrière — '+svUndoLbl(c.h[c.h.length-1])+'">↩️</button>':''}${svStage(c)!==null?'<button data-sv="mail" title="Envoyer / relancer">✉️</button>':''}<button data-sv="edit" title="Modifier">✏️</button><button data-sv="del" title="Supprimer">🗑️</button></td></tr>`).join('')}</tbody></table></div>`;
@@ -4261,10 +4261,9 @@ function svGroupsHtml(){
   return `<div class="sv-panel"><h3>👥 Envois groupés — copie cachée <label class="sv-max">max / mail <input type="number" id="svMax" min="2" max="50" value="${svMax}"></label></h3><div class="sv-gl">`+(svGrp.length ? svGrp.map((g,i)=>`<div class="sv-grp"><div><b>${g.k===0?'Envoi initial / à renvoyer':'Relance '+g.k+' (J+'+SV_J[g.k-1]+')'}</b> · ${g.k===0?'à envoyer':(g.due<=t?'échue le ':'prévue le ')+frD(g.due)}${g.part?' · lot '+g.part:''} <span class="sv-chip">${g.items.length} dest.</span><small>${g.items.slice(0,4).map(x=>escapeHtml(x.o)).join(', ')}${g.items.length>4?'…':''}</small></div><button class="btn secondary" data-sv="g-open" data-g="${i}">✉️ Préparer</button></div>`).join('') : '<div class="sv-line">Aucun groupe à envoyer pour le moment.</div>')+'</div></div>';
 }
 
-/* ---------- Adresses e-mail erronées : contrôle (syntaxe + domaine MX) puis recherche web jusqu'à obtenir une adresse valide ---------- */
+/* ---------- Adresses e-mail invalides : seules les candidatures marquées « ADRESSE INVALIDE » sont traitées (contrôle syntaxe + domaine MX, puis recherche web jusqu'à obtenir une adresse valide) ; toutes les autres adresses, anciennes comprises, ne sont ni contrôlées ni modifiées ---------- */
 const SV_MAIL_RX = /^[a-z0-9][a-z0-9._%+'-]*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i;
-const SV_ADR_CLOSED = ['REFUS','EN VEILLE','ENTRETIEN','ACCEPTÉ'];                       // dossiers clos : on ne touche pas à leur adresse
-const SV_BADNOTE_RX = /invalide|rejet|incorrect|erron|inexistant|introuvable|non remis|undeliverable|address rejected|\b550\b|bounce/i;
+const SV_ADR_BAD = 'ADRESSE INVALIDE';                                                  // seul statut concerné : le marquage fait foi
 const SV_FIXNOTE_RX = /corrig|bonne adresse|alternative|nouvelle adresse/i;
 const SV_ADR_TRIES = 4, SV_ADR_PASSES = 3;
 const svMxCache = new Map();
@@ -4305,26 +4304,24 @@ async function svMailCheck(addr){
   return svDomainOk(addr.split('@')[1]);
 }
 
-/* Diagnostic : renvoie [{c, reasons, cands}] pour chaque candidature dont l'adresse est à corriger */
+/* Diagnostic : renvoie [{c, reasons, cands}] pour chaque candidature marquée « ADRESSE INVALIDE » — et uniquement elles :
+   le marquage fait foi (même si l'adresse a déjà été corrigée une fois puis rejetée à nouveau) ; les autres candidatures ne sont ni contrôlées ni modifiées. */
 async function svAdrDiagnose(){
-  const list = svList().filter(c => !SV_ADR_CLOSED.includes(c.s)), out = [], doms = new Set();
+  const list = svList().filter(c => c.s===SV_ADR_BAD), out = [], doms = new Set();
   list.forEach(c => { const e = (c.e||'').trim(); if(SV_MAIL_RX.test(e)) doms.add(e.split('@')[1].toLowerCase()); });
   const q = [...doms]; let qi = 0;
   await Promise.all(Array.from({ length:6 }, async () => { while(qi < q.length) await svDomainOk(q[qi++]); }));   // 6 résolutions DNS en parallèle
   for(const c of list){
-    const e = (c.e||'').trim().toLowerCase(), reasons = [], cands = [], n = c.n||'', mark = c.adrChk && c.adrChk===e;
-    if(!e){ if(c.s==='ADRESSE INVALIDE') reasons.push('aucune adresse enregistrée'); }
+    const e = (c.e||'').trim().toLowerCase(), reasons = [], cands = [], n = c.n||'';
+    if(!e) reasons.push('aucune adresse enregistrée');
     else {
       if(!SV_MAIL_RX.test(e)) reasons.push('syntaxe invalide');
       else { const r = await svDomainOk(e.split('@')[1]); if(r.ok===false) reasons.push(r.why); }
-      if(!mark){
-        if(c.s==='ADRESSE INVALIDE') reasons.push('signalée invalide');
-        else if(SV_BADNOTE_RX.test(n) && !SV_FIXNOTE_RX.test(n) && !n.toLowerCase().includes(e)) reasons.push('rejet signalé dans la note');
-        const na = svMails(n);
-        if(SV_FIXNOTE_RX.test(n) && na.length && !na.includes(e)){ reasons.push('la note indique une autre adresse'); const lastA = na.filter(x => x!==e).pop(); if(lastA) cands.push(lastA); }   // la dernière adresse citée = la « bonne » (les précédentes sont les rejetées)
-      }
+      reasons.push('signalée invalide');
+      const na = svMails(n);
+      if(SV_FIXNOTE_RX.test(n) && na.length && !na.includes(e)){ reasons.push('la note indique une autre adresse'); const lastA = na.filter(x => x!==e).pop(); if(lastA) cands.push(lastA); }   // la dernière adresse citée = la « bonne » (les précédentes sont les rejetées)
     }
-    if(reasons.length) out.push({ c, reasons:[...new Set(reasons)], cands });
+    out.push({ c, reasons:[...new Set(reasons)], cands });
   }
   return out;
 }
@@ -4351,22 +4348,21 @@ function svAdrApply(c, addr, src, r){
   const old = c.e||'', oldN = c.n||'', prevS = c.s;
   svSnap(c,-1); const h = c.h[c.h.length-1]; h.e = old; h.n = oldN;             // ↩️ restaure statut, adresse et note
   c.adrLog = (c.adrLog||[]).concat({ at:todayISO(), old, neu:addr, src:src||'' }).slice(-5);
-  c.e = addr; c.adrChk = addr; delete c.adrTried;
-  if(['ADRESSE INVALIDE','ENVOYÉ — OK','À L’ÉTUDE'].includes(prevS)) c.s = 'À RENVOYER';
+  c.e = addr; delete c.adrTried;
+  if(prevS===SV_ADR_BAD) c.s = 'À RENVOYER';
   c.n = 'Adresse corrigée le '+frD(todayISO())+' : '+(old||'—')+' → '+addr+(src && src!=='adresse indiquée dans la note' ? ' (source : '+src+')' : '')+(r && r.ok===null ? ' — domaine non vérifié' : ' — domaine vérifié')+(oldN ? ' · ' + oldN : '');
   if(c.s!==prevS) svSyncAdStatus(c,false);
 }
 function svAdrGiveUp(c, tried, site){
   c.adrTried = tried.slice(-12);
   const prevS = c.s, has = (c.n||'').includes('aucune adresse fiable');
-  if(site && ['ADRESSE INVALIDE','À RENVOYER','ENVOYÉ — OK','À L’ÉTUDE','À ENVOYER'].includes(prevS)){ c.s = 'À FAIRE SUR SITE'; c.adrChk = (c.e||'').toLowerCase(); }   // acheminé vers le site : n'est plus signalé
-  else if(['ENVOYÉ — OK','À L’ÉTUDE'].includes(prevS)) c.s = 'ADRESSE INVALIDE';
+  if(site && prevS===SV_ADR_BAD) c.s = 'À FAIRE SUR SITE';   // acheminé vers le site : n'est plus signalé invalide
   if(!has) c.n = 'Recherche d’adresse du '+frD(todayISO())+' : aucune adresse fiable trouvée'+(site ? ' — postuler via le site : '+site : '')+((c.n||'') ? ' · ' + c.n : '');
   if(c.s!==prevS) svSyncAdStatus(c,false);
 }
 
 async function svAdrFixOne(en){
-  const c = en.c, tried = new Set([(c.e||'').toLowerCase(), ...(c.adrTried||[])].filter(Boolean));
+  const c = en.c, tried = new Set([(c.e||'').toLowerCase(), ...(c.adrTried||[]), ...(c.adrLog||[]).flatMap(l => [l.old, l.neu].map(x => String(x||'').toLowerCase()))].filter(Boolean));   // + adresses déjà corrigées/rejetées : on n'y revient pas
   const check = async (a, src) => {
     a = String(a||'').trim().toLowerCase().replace(/^mailto:/,''); if(!a || tried.has(a)) return false; tried.add(a);
     const r = await svMailCheck(a);
@@ -4403,11 +4399,11 @@ function svAdrButtons(run){
 let svAdrPending = 0;
 async function svAdrOpen(){
   $id('svAdr').classList.add('open'); if(svAdrBusy) return;
-  $id('svAdrLog').textContent = ''; svAdrProg('⏳ Contrôle des adresses (syntaxe + domaine)…'); svAdrPending = 0; svAdrButtons(false);
+  $id('svAdrLog').textContent = ''; svAdrProg('⏳ Contrôle des adresses marquées invalides…'); svAdrPending = 0; svAdrButtons(false);
   ensureSuivi();
   const iss = await svAdrDiagnose(); svAdrPending = iss.length; svAdrProg('');
-  if(!iss.length) svAdrLine('✅ Les '+svList().filter(c=>!SV_ADR_CLOSED.includes(c.s) && c.e).length+' adresses contrôlées passent la syntaxe et le contrôle du domaine. Rien à corriger.', 'ok');
-  else { svAdrLine(iss.length+' adresse(s) à corriger :', 'hd'); iss.forEach(en => svAdrLine('• '+en.c.o+' — '+(en.c.e||'(aucune)')+' — '+en.reasons.join(', '), 'warn')); }
+  if(!iss.length) svAdrLine('✅ Aucune candidature n’est marquée « ADRESSE INVALIDE » : rien à corriger. Les autres adresses ne sont pas touchées.', 'ok');
+  else { svAdrLine(iss.length+' adresse(s) marquée(s) « ADRESSE INVALIDE » à corriger :', 'hd'); iss.forEach(en => svAdrLine('• '+en.c.o+' — '+(en.c.e||'(aucune)')+' — '+en.reasons.join(', '), 'warn')); }
   svAdrButtons(false); $id('svAdrGo').textContent = iss.length ? '▶ Rechercher et corriger ('+iss.length+')' : '✅ Rien à corriger';
 }
 async function svAdrRun(){
@@ -4417,9 +4413,9 @@ async function svAdrRun(){
   let fixed = 0, stuck = 0; const gaveUp = new Set();
   try{
     for(let pass=1; pass<=SV_ADR_PASSES && !svAdrStop; pass++){
-      svAdrLine('— Passage '+pass+'/'+SV_ADR_PASSES+' : contrôle des adresses…', 'hd'); svAdrProg('⏳ Contrôle en cours…');
+      svAdrLine('— Passage '+pass+'/'+SV_ADR_PASSES+' : contrôle des adresses marquées invalides…', 'hd'); svAdrProg('⏳ Contrôle en cours…');
       const all = await svAdrDiagnose(), iss = all.filter(en => !gaveUp.has(en.c.id)); svAdrProg('');
-      if(!iss.length){ svAdrLine(all.length ? '· Plus rien à essayer pour les '+all.length+' adresse(s) restantes (voir ci-dessus).' : '✅ Toutes les adresses contrôlées sont valides.', all.length ? 'dim' : 'ok'); break; }
+      if(!iss.length){ svAdrLine(all.length ? '· Plus rien à essayer pour les '+all.length+' adresse(s) restantes (voir ci-dessus).' : '✅ Plus aucune adresse marquée invalide.', all.length ? 'dim' : 'ok'); break; }
       svAdrLine(iss.length+' adresse(s) à traiter.'); let progress = 0;
       for(let i=0; i<iss.length && !svAdrStop; i++){
         const en = iss[i]; svAdrProg('Recherche '+(i+1)+'/'+iss.length+' — '+en.c.o);
@@ -4433,7 +4429,7 @@ async function svAdrRun(){
   }catch(e){ console.error('Adresses', e); svAdrLine('⚠️ Erreur : '+(e && e.message || e), 'bad'); }
   svAdrBusy = false; svAdrProg('');
   const left = (await svAdrDiagnose()).length; svAdrPending = left; renderSuivi();
-  svAdrLine('— Terminé : '+fixed+' adresse(s) corrigée(s)'+(stuck ? ', '+stuck+' sans adresse fiable trouvée' : '')+(left ? ' · '+left+' encore à traiter' : ' · toutes les adresses contrôlées sont valides')+'.', left ? 'warn' : 'ok');
+  svAdrLine('— Terminé : '+fixed+' adresse(s) corrigée(s)'+(stuck ? ', '+stuck+' sans adresse fiable trouvée' : '')+(left ? ' · '+left+' encore marquée(s) invalide(s)' : ' · plus aucune adresse marquée invalide')+'.', left ? 'warn' : 'ok');
   svAdrButtons(false); $id('svAdrGo').textContent = left ? '▶ Reprendre ('+left+')' : '✅ Rien à corriger';
   if(fixed) svToast('✅ '+fixed+' adresse(s) corrigée(s) — statut « À RENVOYER » : prêtes à être renvoyées');
 }
