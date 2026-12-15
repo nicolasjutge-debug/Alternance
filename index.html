@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Radar Alternance — BTS SIO SISR · Rennes · MAJ 14/12/2026 — scan entreprises</title>
+<title>Radar Alternance — BTS SIO SISR · Rennes · MAJ 14/12/2026 — correctif suivi & doublons</title>
 
 <!-- PWA : installation iPhone (Add to Home Screen) + PC/Android (Install app) -->
 <link rel="manifest" href="manifest.json">
@@ -446,7 +446,7 @@
       <div class="scan-live-head"><span class="scan-dot"></span><b>Scan web — dernière recherche le <span id="scanHeadDate">14/12/2026</span></b></div>
       <p><b>Veille actualisée — 14/12/2026 :</b> le dossier conserve les annonces 2026 comme repères historiques (elles ne doivent pas être considérées comme ouvertes). Une annonce 2027 de BTS SIO publiée aujourd'hui par MyDigitalSchool concerne un poste d'administrateur systèmes et réseaux à Rennes, niveau Bac/Bac+1 ; l'entreprise partenaire n'est pas nommée publiquement. Piste nouvelle conservée : <b>2K Network</b> (rubrique Alternance Réseaux &amp; développement). <b>SII Ouest</b> et <b>NowBrains</b> sont considérées comme déjà présentes dans le carnet de candidatures et ne sont pas recréées ici. Ces pistes ne constituent pas une promesse de poste BTS SIO SISR : demander confirmation d'un contrat d'apprentissage pour septembre 2027.</p>
 
-      <p>🔎 <b>Veille en 3 scans distincts :</b> <b>Ciblé</b> et <b>Élargi</b> recherchent des annonces et CFA ; le bouton <b>Scanner entreprises</b> mène une recherche séparée d’employeurs potentiels autour de Rennes, même sans annonce publiée. Il vérifie les sites officiels et ne renseigne un e-mail que s’il est publié sur une source officielle ; sinon, il ajoute le lien du formulaire/site. Les doublons sont filtrés sur le nom normalisé, en tenant compte des candidatures déjà présentes. Clé API Groq gratuite requise — à coller une seule fois via <b>🔑 Clé API</b>. Si Groq coupe un scan en route (limite atteinte ou requête trop volumineuse 413), il <b>reprend tout seul</b> — après le compte à rebours ou une courte pause — jusqu'à ce que toutes les recherches soient terminées (6/6). Garde la page ouverte.</p>
+      <p>🔎 <b>Veille en 3 scans distincts :</b> <b>Ciblé</b> et <b>Élargi</b> recherchent des annonces et CFA ; le bouton <b>Scanner entreprises</b> mène une recherche séparée d’employeurs potentiels autour de Rennes, même sans annonce publiée. Il vérifie les sites officiels et ne renseigne un e-mail que s’il est publié sur une source officielle ; sinon, il ajoute le lien du formulaire/site. Les doublons sont écartés : même entreprise sous un autre nom (ville, SAS, Group, agence), même e-mail ou même domaine qu’une candidature déjà au suivi. Les e-mails trouvés sont contrôlés (domaine) avant ajout. Clé API Groq gratuite requise — à coller une seule fois via <b>🔑 Clé API</b>. Si Groq coupe un scan en route (limite atteinte ou requête trop volumineuse 413), il <b>reprend tout seul</b> — après le compte à rebours ou une courte pause — jusqu'à ce que toutes les recherches soient terminées (6/6). Garde la page ouverte.</p>
       <div class="scan-actions">
         <button class="btn primary" id="scanNowBtn" type="button">🔎 Scanner — Ciblé</button>
         <button class="btn secondary" id="scanWideBtn" type="button">🌐 Scanner — Élargi</button>
@@ -2638,37 +2638,63 @@ function allListings(){
     }
   }
 
+  /* ---------- Veille entreprises : noms déjà connus (sans suffixe de ville) et recherche d'un doublon ---------- */
+  function svKnownNames(){
+    const seen = new Set(), out = [];
+    svList().forEach(c => { if(!c || !c.o) return; const k = svKey(c.o); if(seen.has(k)) return; seen.add(k); out.push(String(c.o).replace(/\s+[–-]\s+.*$/,'').trim()); });
+    return out.join(' ; ');
+  }
+  // Une entreprise est déjà au suivi si : même identité de nom (variantes ville / SAS / Group / agence comprises), même e-mail, ou même domaine (site officiel = domaine d'un e-mail ou d'un site déjà connu)
+  function svFindDup(name, site, email){
+    const e = String(email||'').trim().toLowerCase(), dS = svDom(site), dE = svDom(e);
+    return svList().find(c => {
+      if(!c) return false;
+      if(svSameOrg(c.o, name, true)) return true;
+      if(e && String(c.e||'').trim().toLowerCase()===e) return true;
+      const dc = svDom(c.e), dw = svDom(c.w);
+      return !!((dS && (dS===dc || dS===dw)) || (dE && (dE===dc || dE===dw)));
+    }) || null;
+  }
   async function scanPotentialEmployers(){
-    const statusEl=document.getElementById('scanStatus'), btn=document.getElementById('scanEmployersBtn');
+    const statusEl=document.getElementById('scanStatus');
+    const lock = on => ['scanEmployersBtn','scanNowBtn','scanWideBtn','verifyBtn'].forEach(id => { const b=document.getElementById(id); if(b) b.disabled=on; });
     if(scanCooldownUntil>Date.now()){ statusEl.className='scan-status err'; statusEl.textContent='⏱️ Limite Groq : attendre le compte à rebours avant le scan entreprises.'; return; }
     const key=groqApiKey || await loadGroqKey();
     if(!key){ statusEl.className='scan-status err'; statusEl.textContent='🔑 Configure d’abord la clé API Groq.'; openKeyModal(); return; }
-    btn.disabled=true; document.getElementById('scanNowBtn').disabled=true; document.getElementById('scanWideBtn').disabled=true; document.getElementById('verifyBtn').disabled=true;
+    lock(true);
     statusEl.className='scan-status'; statusEl.textContent='🏢 Recherche d’entreprises techniques autour de Rennes…';
     try{
       ensureSuivi();
-      const known=[...new Set(suivi.map(x=>x&&x.o).filter(Boolean))].join(' ; ');
-      const prompt=`Effectue une recherche web réelle et récente d'entreprises implantées à Rennes et dans un rayon de 60 km (Ille-et-Vilaine, Cesson-Sévigné, Saint-Grégoire, Bruz, Chantepie, Betton, Vitré, Fougères, etc.) susceptibles d'accueillir un apprenti BTS SIO SISR en septembre 2027. Cible PME/ETI/ESN, infogérance, MSP, support informatique, maintenance, systèmes Windows/Linux, réseaux, télécoms, cloud, cybersécurité, SOC, DSI internes et intégrateurs. Exclure les organismes de formation/CFA et les entreprises uniquement développement web/commerce. Cherche des indices concrets de capacité à accueillir un junior : équipe technique, activités support/exploitation, offres d'emploi/stage/alternance, page carrière, témoignage d'alternant, ou contact RH. Entreprises déjà présentes dans le dossier (ne pas les retourner) : ${known}. Retourne uniquement un tableau JSON de 0 à 12 objets : [{nom,ville,site,email,email_source,lien_candidature,indices,pertinence}]. email doit être vide si aucune adresse publiée explicitement sur le site officiel ; ne jamais deviner ni fabriquer une adresse. site et lien_candidature doivent être des URL officielles consultées. email_source doit préciser la page officielle où l'adresse apparaît. Ne retourne pas SII, NowBrains ni aucune entreprise de la liste connue. Classe les meilleures pistes en premier.`;
+      const known = svKnownNames();
+      const prompt=`Effectue une recherche web réelle et récente d'entreprises implantées à Rennes et dans un rayon de 60 km (Ille-et-Vilaine, Cesson-Sévigné, Saint-Grégoire, Bruz, Chantepie, Betton, Vitré, Fougères, etc.) susceptibles d'accueillir un apprenti BTS SIO SISR en septembre 2027. Cible PME/ETI/ESN, infogérance, MSP, support informatique, maintenance, systèmes Windows/Linux, réseaux, télécoms, cloud, cybersécurité, SOC, DSI internes et intégrateurs. Exclure les organismes de formation/CFA et les entreprises uniquement développement web/commerce. Cherche des indices concrets de capacité à accueillir un junior : équipe technique, activités support/exploitation, offres d'emploi/stage/alternance, page carrière, témoignage d'alternant, ou contact RH. Entreprises déjà présentes dans le dossier (ne pas les retourner, ni aucune de leurs variantes : autre ville, agence, SAS, Group) : ${known}. Retourne uniquement un tableau JSON de 0 à 12 objets : [{nom,ville,site,email,email_source,lien_candidature,indices,pertinence}]. email doit être vide si aucune adresse publiée explicitement sur le site officiel ; ne jamais deviner ni fabriquer une adresse. site et lien_candidature doivent être des URL officielles consultées. email_source doit préciser la page officielle où l'adresse apparaît. Classe les meilleures pistes en premier.`;
       const raw=await callGroqWithSearch(prompt,statusEl,{light:true});
-      const found=extractJsonArray(raw); let added=0, skipped=0, invalid=0;
-      const norm=v=>normOrg(v);
-      const existing=new Set(suivi.map(x=>norm(x&&x.o)).filter(Boolean));
-      const next=Math.max(140,...suivi.map(x=>Number(x&&x.n0)||0))+1;
-      found.forEach((x,i)=>{
-        const name=String(x.nom||'').trim(), site=String(x.site||'').trim(), email=String(x.email||'').trim();
-        if(!name || !/^https:\/\//i.test(site) || !norm(name)){ invalid++; return; }
-        if(existing.has(norm(name))){ skipped++; return; }
-        const verifiedEmail=email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && String(x.email_source||'').trim() ? email : '';
-        const links=[site, x.lien_candidature && /^https:\/\//i.test(x.lien_candidature)?'Candidature: '+x.lien_candidature:'', verifiedEmail?'E-mail officiel publié : '+verifiedEmail+' ('+x.email_source+')':'Aucun e-mail de recrutement vérifié : utiliser le site/formulaire officiel.'];
-        const note='VEILLE ENTREPRISE — scan du '+new Date().toLocaleDateString('fr-FR')+'. '+String(x.indices||'Activité technique locale pertinente ; capacité d’accueil à confirmer.').trim()+' Pertinence : '+String(x.pertinence||'à qualifier')+'. '+links.filter(Boolean).join(' — ');
-        suivi.push({id:'s'+String(next+added).padStart(3,'0'),n0:next+added,o:name+(x.ville?' – '+String(x.ville).trim():''),e:verifiedEmail,s:verifiedEmail?'À ENVOYER':'À FAIRE SUR SITE',d:'',n:note,d1:'',d2:'',d3:'',r1:'',r2:'',r3:''});
-        existing.add(norm(name)); added++;
-      });
+      const found=extractJsonArray(raw), skipped=[], today=todayISO();
+      let added=0, withMail=0, invalid=0, mailDropped=0, next=Math.max(140,...suivi.map(x=>Number(x&&x.n0)||0))+1;
+      for(const x of (Array.isArray(found) ? found : [])){
+        const name=String(x&&x.nom||'').trim(), site=String(x&&x.site||'').trim(); let email=String(x&&x.email||'').trim().toLowerCase();
+        if(!name || !/^https:\/\//i.test(site) || !svKey(name)){ invalid++; continue; }
+        const dup=svFindDup(name, site, email);
+        if(dup){ skipped.push(name+' ≈ '+dup.o); continue; }
+        let mailNote='';
+        if(email){
+          const src=String(x.email_source||'').trim();
+          if(!src || !SV_MAIL_RX.test(email)){ email=''; }
+          else{ const chk=await svMailCheck(email); if(chk.ok===false){ mailNote=' (adresse trouvée écartée : '+chk.why+')'; email=''; mailDropped++; } }
+        }
+        const cand=x.lien_candidature && /^https:\/\//i.test(String(x.lien_candidature)) ? 'Candidature : '+String(x.lien_candidature).trim() : '';
+        const links=[site, cand, email ? 'E-mail officiel publié : '+email+' ('+String(x.email_source).trim()+')' : 'Aucun e-mail de recrutement vérifié : utiliser le site/formulaire officiel.'+mailNote];
+        const note='VEILLE ENTREPRISE — scan du '+frD(today)+'. '+String(x.indices||'Activité technique locale pertinente ; capacité d’accueil à confirmer.').trim()+' Pertinence : '+String(x.pertinence||'à qualifier')+'. '+links.filter(Boolean).join(' — ');
+        suivi.push({ id:'s'+Date.now()+String(added), n0:next, o:name+(x.ville ? ' – '+String(x.ville).trim() : ''), e:email, s:email ? 'À ENVOYER' : 'À FAIRE SUR SITE', d:'', n:note, d1:'', d2:'', d3:'', r1:'', r2:'', r3:'', w:site, veille:today });
+        next++; added++; if(email) withMail++;
+      }
       await persistState(); renderAll(); updateScanHead();
       statusEl.className='scan-status '+(added?'ok':'');
-      statusEl.textContent=`🏢 Veille entreprises terminée : ${added} nouvelle(s) entreprise(s) ajoutée(s) aux candidatures, ${skipped} doublon(s) ignoré(s), ${invalid} résultat(s) écarté(s) faute de site officiel vérifiable. Les capacités d’accueil restent à confirmer directement.`;
-    }catch(e){ statusEl.className='scan-status err'; statusEl.textContent='⚠️ Scan entreprises interrompu ('+(e&&e.message||'erreur inconnue')+'). Réessaie plus tard.'; }
-    finally{ btn.disabled=false; document.getElementById('scanNowBtn').disabled=false; document.getElementById('scanWideBtn').disabled=false; document.getElementById('verifyBtn').disabled=false; }
+      statusEl.textContent=`🏢 Veille entreprises terminée : ${added} nouvelle(s) entreprise(s) ajoutée(s) aux candidatures (${withMail} avec e-mail vérifié → « À ENVOYER », ${added-withMail} avec lien du site → « À FAIRE SUR SITE »). ${skipped.length} déjà au suivi, ignorée(s)${skipped.length ? ' : '+skipped.slice(0,4).join(' ; ')+(skipped.length>4 ? ' …' : '') : ''}. ${invalid} écartée(s) faute de site officiel.${mailDropped ? ' '+mailDropped+' e-mail(s) écarté(s) (domaine sans messagerie).' : ''} Les capacités d’accueil restent à confirmer directement.`;
+    }catch(e){
+      if(e && ['BAD_KEY','PAYLOAD_TOO_LARGE','RATE_LIMIT'].includes(e.message)) handleGroqError(e, statusEl, 'scan entreprises');
+      else { statusEl.className='scan-status err'; statusEl.textContent='⚠️ Scan entreprises interrompu ('+(e&&e.message||'erreur inconnue')+'). Réessaie plus tard.'; }
+    }
+    finally{ lock(false); }
   }
 
   async function scanLiveCore(mode = 'targeted', isAuto = false){
@@ -3769,34 +3795,148 @@ const diffDays = (a,b) => Math.round((new Date(a+'T12:00:00') - new Date(b+'T12:
 const frD = iso => iso && iso!=='x' ? iso.split('-').reverse().join('/') : '—';
 const $id = id => document.getElementById(id);
 const svList = () => Array.isArray(suivi) ? suivi : SUIVI_SEED;
-function normOrg(v){ return String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\b(agence|site) de rennes\b/g,'').replace(/[^a-z0-9]/g,''); }
-  function ensureSuivi(){
-    if(!Array.isArray(suivi)){ suivi = JSON.parse(JSON.stringify(SUIVI_SEED)); scheduleSave(); }
-    else {
-      // Fusionne les doublons de nom (ex. « NowBrains » / « NowBrains – agence de Rennes »)
-      // sans perdre l'avancement : la ligne la plus renseignée est conservée.
-      const score=c=>(c.d?2:0)+(c.r1?2:0)+(c.r2?2:0)+(c.r3?2:0)+(c.n?1:0)+(c.s && c.s!=='À ENVOYER'?1:0);
-      const seen=new Map(); let deduped=false;
-      suivi.forEach((c,i)=>{ if(!c) return; const k=normOrg(c.o); if(!k) return; if(!seen.has(k)){ seen.set(k,i); return; }
-        const j=seen.get(k), keep=score(suivi[i])>score(suivi[j])?i:j, drop=keep===i?j:i;
-        if(suivi[drop]){ const a=suivi[keep], b=suivi[drop]; if(b.n && !String(a.n||'').includes(b.n)) a.n=[a.n,b.n].filter(Boolean).join(' | '); if(!a.e && b.e) a.e=b.e; if(a.s==='À ENVOYER' && b.s!=='À ENVOYER') a.s=b.s; suivi[drop]=null; deduped=true; seen.set(k,keep); }
-      });
-      suivi=suivi.filter(Boolean);
-      const ids = new Set(suivi.map(c=>c && c.id).filter(Boolean));
-      const names = new Set(suivi.map(c=>normOrg(c && c.o)).filter(Boolean));
-      const added = SUIVI_SEED.filter(c=>!ids.has(c.id) && !names.has(normOrg(c.o)));
-      if(added.length) suivi.push(...JSON.parse(JSON.stringify(added)));
-      // Restaure les trois candidatures historiques déjà présentes dans la base d'origine.
-      // Les dates d'envoi et de relance restent intactes ; seuls coordonnées, statut et note sont rétablis.
-      const historical = new Map(SUIVI_SEED.filter(c=>['s013','s128','s137'].includes(c.id)).map(c=>[c.id,c]));
-      let restored=false;
-      suivi.forEach(c=>{ const base=historical.get(c && c.id); if(!base) return;
-        for(const k of ['o','e','s','n']) if(c[k]!==base[k]){ c[k]=base[k]; restored=true; }
-      });
-      if(added.length || deduped || restored) scheduleSave();
-    }
-    return suivi;
+/* ---------- Identité d'une entreprise : évite les doublons (suivi, veille, graine) ----------
+   « 2K Network – Rennes » = « 2K Network » ; « SII Ouest » = « SII » ; mais « Ville de Rennes » ≠ « Ville de Fougères ». */
+const svNrm = s => String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+const SV_STOPW = new Set('de du des la le les d l en a au aux et and'.split(' '));
+const SV_LEGAL = new Set('sas sarl sa sasu eurl sci groupe group france the'.split(' '));
+const SV_GEO = new Set('rennes bretagne ille vilaine cesson sevigne saint st gregoire bruz chantepie betton vitre fougeres ouest agence site siege bureau'.split(' '));
+const SV_GENERIC = new Set('informatique services service systemes systeme consulting conseil technologies technologie solutions solution ingenierie digital numerique data cloud cyber cybersecurite securite reseau reseaux telecom telecoms telecommunications industries industrie entreprise societe cabinet centre hospitalier mairie ville region departement communaute agglomeration metropole institut ecole universite association banque credit assurance mutuelle mutuel caisse division'.split(' '));
+function svToks(name){
+  const all = svNrm(name).replace(/&/g,' et ').replace(/[^a-z0-9]+/g,' ').trim().split(' ').filter(w => w && !SV_STOPW.has(w) && !SV_LEGAL.has(w));
+  const core = all.filter(w => !SV_GEO.has(w));
+  return { all, core: core.some(w => !SV_GENERIC.has(w)) ? core : all };       // « Ville de Rennes » garde « rennes »
+}
+const svKey = name => { const t = svToks(name).core.join(''); return t || svNrm(name).replace(/[^a-z0-9]/g,''); };
+const svDistinct = w => w.length >= 3 && !SV_GENERIC.has(w) && !SV_GEO.has(w) && !/^\d+$/.test(w);
+function svSameOrg(a, b, loose){
+  const ka = svKey(a), kb = svKey(b); if(!ka || !kb) return false;
+  if(ka === kb) return true;
+  if(!loose) return false;
+  const ta = svToks(a).all, tb = svToks(b).all; if(!ta.length || !tb.length) return false;
+  const [s,l] = ta.length <= tb.length ? [ta,tb] : [tb,ta], L = new Set(l);
+  return s.every(w => L.has(w)) && (s.length >= 2 || svDistinct(s[0]));      // « Thales » ≈ « Thales – Division Sécurité »
+}
+const SV_PS2 = new Set(['gouv.fr','asso.fr','com.fr','co.uk','org.uk','gov.uk']);
+const SV_WEBMAIL = /^(gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|orange|wanadoo|free|sfr|neuf|laposte|icloud|me|bbox|aol|proton|protonmail)\./;
+function svDom(s){
+  s = String(s||'').trim().toLowerCase(); if(!s) return '';
+  let h = s.includes('@') ? s.split('@').pop() : s;
+  if(/^https?:\/\//.test(h)){ try{ h = new URL(h).hostname; }catch(_){ return ''; } }
+  h = h.replace(/^www\./,'').split(/[\/?#\s]/)[0]; const p = h.split('.'); if(p.length < 2) return '';
+  const d = (p.length >= 3 && SV_PS2.has(p.slice(-2).join('.'))) ? p.slice(-3).join('.') : p.slice(-2).join('.');
+  return SV_WEBMAIL.test(d) ? '' : d;
+}
+
+/* ---------- Fusion de deux lignes du suivi qui désignent la même entreprise : on garde la plus avancée sans rien perdre ---------- */
+const SV_RANK = {'ACCEPTÉ':10,'ENTRETIEN':9,'REFUS':8,'EN VEILLE':7,'ENVOYÉ — OK':6,'À L’ÉTUDE':5,'À RENVOYER':4,'ADRESSE INVALIDE':3,'À ENVOYER':2,'À FAIRE SUR SITE':1};
+const svIsScan = c => !!(c && (c.veille || /^VEILLE ENTREPRISE/.test(String(c.n||''))));      // ligne créée par « Scanner entreprises »
+const svScore = c => (svIsScan(c) ? 0 : 100) + (SV_RANK[c.s]||0)*3 + (c.d?2:0) + (c.r1?2:0) + (c.r2?2:0) + (c.r3?2:0) + (c.n?1:0);
+const svBase = c => svIsScan(c) ? String(c.o||'').replace(/\s+–\s+[^–]+$/,'') : String(c.o||'');      // « Ouest Consulting – Cesson-Sévigné » (ligne de veille) → « Ouest Consulting »
+const svUrls = s => String(s||'').match(/https?:\/\/[^\s)»"']+/g) || [];
+let svMergeReport = [];
+function svMergeInto(a, b){
+  const aInvalid = a.s==='ADRESSE INVALIDE';
+  ['d','d1','d2','d3','r1','r2','r3','ad','w'].forEach(k => { if(!a[k] && b[k]) a[k] = b[k]; });
+  if((SV_RANK[b.s]||0) > (SV_RANK[a.s]||0)){                                   // l'autre ligne est plus avancée (ex. envoyée) : on reprend son statut, son adresse et ses dates
+    if(b.e && (aInvalid || !a.e)) a.e = b.e;
+    a.s = b.s; ['d','d1','d2','d3','r1','r2','r3'].forEach(k => { if(b[k]) a[k] = b[k]; });
+  } else if(aInvalid && svIsScan(b) && b.s==='À ENVOYER' && b.e && b.e.toLowerCase()!==String(a.e||'').toLowerCase()){   // la veille a trouvé une adresse vérifiée pour une adresse invalide
+    a.n = 'Adresse remplacée le '+frD(todayISO())+' : '+(a.e||'—')+' → '+b.e+' (veille entreprises)'+(a.n ? ' · '+a.n : ''); a.e = b.e; a.s = 'À RENVOYER';
   }
+  if(!a.e && b.e) a.e = b.e;
+  if(b.n && !String(a.n||'').includes(b.n)){
+    if(svIsScan(b)){ const u = svUrls(b.n).filter(x => !String(a.n||'').includes(x)); if(u.length) a.n = (a.n ? a.n+' · ' : '')+'Veille : '+u.join(' '); }
+    else a.n = (a.n ? a.n+' | ' : '')+b.n;
+  }
+  delete a.veille;                                                              // une ligne fusionnée avec une ligne d'origine n'est plus « de veille »
+}
+const svPickKeep = (x, y) => svScore(y) > svScore(x) ? [y, x] : [x, y];
+
+/* ---------- Réparation : l'ancienne mise à jour réécrivait Alten / Ubisoft / Zama à chaque chargement (statut « À FAIRE SUR SITE », e-mail effacé, note remplacée).
+   On reconnaît ces lignes à leur signature (note = celle imposée, e-mail vide) et on remet les valeurs de la sauvegarde du 14/12/2026. Rien d'autre n'est touché. ---------- */
+const SV_REPAIR = {"s013": {"e": "contact@alten.com", "n": "Envoi du 14/12/2026 sans problème — Adresse corrigée le 14/12/2026 : sophie.bouteiller@alten.com → contact@alten.com (source : https://fr.railmarket.com/eu/profile/alten-sa) — domaine vérifié · Envoi du 05/12/2026 sans problème — Adresse e-mail invalide — 550 #5.1.0 Address rejected"}, "s128": {"e": "hr_bg@ubisoft.com", "n": "Envoi du 05/12/2026 sans problème — recruitment.rennes@ubisoft.com invalide — adresse alternative trouvée : hr_bg@ubisoft.com"}, "s137": {"e": "hello@zama.ai", "n": "Envoi du 14/12/2026 sans problème — recrutement@zama.io invalide (mauvais domaine) — bonne adresse : recrutement@zama.ai"}};
+function svRepairOverwritten(){
+  let n = 0;
+  Object.keys(SV_REPAIR).forEach(id => {
+    const c = suivi.find(x => x && x.id===id), seed = SUIVI_SEED.find(x => x.id===id), rep = SV_REPAIR[id];
+    if(!c || !seed || c.e || c.n!==seed.n) return;
+    c.e = rep.e; c.s = 'ADRESSE INVALIDE'; c.n = rep.n+' · Vérification officielle : '+seed.n; n++;
+  });
+  return n;
+}
+
+/* ---------- Graine : les lignes ajoutées à la graine APRÈS la version déjà intégrée sont proposées une seule fois (jamais ré-ajoutées si supprimées, jamais en double) ---------- */
+const SV_SEED_REV = Math.max(0, ...SUIVI_SEED.map(c => c.n0||0));
+const svSeedRev = () => { try{ const v = +localStorage.getItem('sio_suivi_seed_rev'); return v > 0 ? v : 137; }catch(e){ return SV_SEED_REV; } };   // 137 = graine déjà intégrée avant ce correctif
+const svSeedRevSet = () => { try{ localStorage.setItem('sio_suivi_seed_rev', String(SV_SEED_REV)); }catch(e){} };
+function ensureSuivi(){
+  if(!Array.isArray(suivi)){ suivi = JSON.parse(JSON.stringify(SUIVI_SEED)); if(stateLoaded) svSeedRevSet(); scheduleSave(); return suivi; }
+  let dirty = false;
+  if(suivi.some(c => !c)){ suivi = suivi.filter(Boolean); dirty = true; }
+  // 1) même entreprise sous deux lignes (ex. « 2K Network » / « 2K Network – Rennes ») : fusion sans perte
+  const idx = new Map(), out = [];
+  suivi.forEach(c => {
+    const k = svKey(c.o); if(!k){ out.push(c); return; }
+    if(!idx.has(k)){ idx.set(k, out.length); out.push(c); return; }
+    const j = idx.get(k), [keep, drop] = svPickKeep(out[j], c);
+    svMergeInto(keep, drop); out[j] = keep; svMergeReport.push([keep.o, drop.o]); dirty = true;
+  });
+  if(out.length !== suivi.length) suivi = out;
+  // 1b) lignes créées par « Scanner entreprises » restées intactes (aucune date) qui doublonnent une ligne d'origine : fondues dans l'originale (ex. « ISI Expert SAS – Rennes » → « ISI Expert » en ADRESSE INVALIDE)
+  const pristine = c => svIsScan(c) && !c.d && !c.r1 && !c.r2 && !c.r3 && (c.s==='À ENVOYER' || c.s==='À FAIRE SUR SITE');
+  if(suivi.some(pristine)){
+    const gone = new Set();
+    suivi.forEach(s => {
+      if(!pristine(s) || gone.has(s)) return;
+      const e = String(s.e||'').toLowerCase(), ds = svDom(s.w || svUrls(s.n)[0] || '');
+      const o = suivi.find(x => x!==s && !gone.has(x) && (!svIsScan(x) || suivi.indexOf(x) < suivi.indexOf(s)) && (svSameOrg(x.o, svBase(s), true) || (e && String(x.e||'').toLowerCase()===e) || (ds && (ds===svDom(x.e) || ds===svDom(x.w)))));
+      if(o){ svMergeInto(o, s); gone.add(s); svMergeReport.push([o.o, s.o]); dirty = true; }
+    });
+    if(gone.size) suivi = suivi.filter(c => !gone.has(c));
+  }
+  // 2) nouvelles lignes de la graine
+  if(stateLoaded){
+    const rev = svSeedRev();
+    if(rev < SV_SEED_REV){
+      const have = new Set(suivi.map(c => c.id)), add = SUIVI_SEED.filter(c => (c.n0||0) > rev && !have.has(c.id) && !suivi.some(x => svSameOrg(x.o, c.o, true)));
+      if(add.length){ suivi.push(...JSON.parse(JSON.stringify(add))); dirty = true; }
+      svSeedRevSet();
+    }
+  }
+  // 3) lignes écrasées par l'ancien code
+  if(svRepairOverwritten()) dirty = true;
+  if(dirty) scheduleSave();
+  return suivi;
+}
+function svMergeToast(){
+  if(!svMergeReport.length) return;
+  const r = svMergeReport.splice(0);
+  svToast('🧹 '+r.length+' doublon(s) fusionné(s) dans le suivi : '+r.slice(0,3).map(x => x[1]+' → '+x[0]).join(' · ')+(r.length>3 ? ' …' : ''));
+}
+
+/* ---------- 🧹 Doublons : fusion des doublons certains (déjà faite au chargement) + doublons probables à confirmer.
+   Seules les lignes SANS historique (ni date, ni relance, « À ENVOYER » / « À FAIRE SUR SITE ») sont proposées à la fusion ; les autres paires sont listées à vérifier à la main. ---------- */
+function svDupReport(){
+  ensureSuivi(); const L = suivi.filter(Boolean), pairs = [];
+  for(let i=0; i<L.length; i++) for(let j=i+1; j<L.length; j++) if(svSameOrg(svBase(L[i]), svBase(L[j]), true)) pairs.push([L[i], L[j]]);
+  const auto = svMergeReport.splice(0);
+  const bare = c => !c.d && !c.r1 && !c.r2 && !c.r3 && (c.s==='À ENVOYER' || c.s==='À FAIRE SUR SITE');
+  const safe = pairs.filter(([a,b]) => bare(a) || bare(b)), manual = pairs.filter(p => !safe.includes(p));
+  const fmt = ([a,b]) => '• '+a.o+' ('+a.s+')  ≈  '+b.o+' ('+b.s+')';
+  const saveIf = () => { if(auto.length){ persistState(); renderAll(); } };
+  const manualTxt = manual.length ? 'À vérifier à la main, non fusionnés ('+manual.length+') :\n'+manual.slice(0,8).map(fmt).join('\n') : '';
+  if(!safe.length){
+    svToast(auto.length ? '🧹 '+auto.length+' doublon(s) fusionné(s) : '+auto.slice(0,3).map(x => x[1]+' → '+x[0]).join(' · ') : '✅ Aucun doublon à fusionner dans le suivi ('+L.length+' candidatures).');
+    saveIf(); if(manualTxt) alert(manualTxt); return;
+  }
+  const txt = 'Fusion proposée ('+safe.length+') :\n'+safe.slice(0,12).map(fmt).join('\n')+(safe.length>12 ? '\n… +'+(safe.length-12) : '')+(manualTxt ? '\n\n'+manualTxt : '');
+  if(!confirm(txt+'\n\nFusionner la proposition ? (la ligne la plus avancée est conservée ; notes, dates et e-mail repris)')){ saveIf(); return; }
+  const gone = new Set();
+  safe.forEach(([x, y]) => { if(gone.has(x) || gone.has(y)) return; const [keep, drop] = svPickKeep(x, y); svMergeInto(keep, drop); gone.add(drop); });
+  suivi = suivi.filter(c => !gone.has(c)); svMergeReport.length = 0;
+  persistState(); renderAll(); svToast('🧹 '+(gone.size + auto.length)+' doublon(s) fusionné(s) — notes, dates et e-mails conservés');
+}
 
 /* ---------- Niveau : « accessible Bac » calculé, plus de confiance aveugle au modèle ---------- */
 const nrm = s => String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
@@ -3903,7 +4043,7 @@ function renderSuivi(){
   ${grpHtml}
   <div class="sv-panel"><h3>À venir (30 jours)</h3>${up.length?up.map(u=>`<div class="sv-line">${frD(u.date)} · <b>${escapeHtml(u.c.o)}</b> — ${u.txt}</div>`).join(''):'<div class="sv-line">Aucune échéance dans les 30 prochains jours.</div>'}</div>
   <div class="sv-tools"><input id="svQ" type="search" placeholder="Rechercher (organisme, e-mail, info)…" value="${escapeHtml(svFilter.q)}"><select id="svSt"><option value="all">Tous les statuts</option>${SV_STATUTS.map(s=>`<option ${svFilter.st===s?'selected':''}>${s}</option>`).join('')}</select>
-  <label class="chk"><input type="checkbox" id="svDue" ${svFilter.due?'checked':''}> Relances dues</label><button class="btn primary" data-sv="add">+ Candidature</button><button class="btn ghost" data-sv="cv">📎 CV</button><button class="btn ghost" data-sv="upd" title="Vide le cache de l’appli installée puis recharge (vos données sont conservées)">🔄 v11</button><button class="btn ghost" data-sv="ads" title="Ajoute aux annonces les entreprises du suivi qui n’y sont pas">↔ Entreprises → annonces</button><button class="btn secondary" data-sv="adr" title="Corrige les adresses des candidatures marquées « ADRESSE INVALIDE » (les autres ne sont pas touchées)">🔎 Adresses invalides</button><button class="btn secondary" data-sv="xlsx" title="Télécharge le suivi au même format que le fichier de référence : Suivi, Stats, Légende, Mails relances, Groupes Cci">⬇ Excel</button><button class="btn ghost" data-sv="csv">⬇ CSV</button></div>
+  <label class="chk"><input type="checkbox" id="svDue" ${svFilter.due?'checked':''}> Relances dues</label><button class="btn primary" data-sv="add">+ Candidature</button><button class="btn ghost" data-sv="cv">📎 CV</button><button class="btn ghost" data-sv="upd" title="Vide le cache de l’appli installée puis recharge (vos données sont conservées)">🔄 v12</button><button class="btn ghost" data-sv="ads" title="Ajoute aux annonces les entreprises du suivi qui n’y sont pas">↔ Entreprises → annonces</button><button class="btn secondary" data-sv="adr" title="Corrige les adresses des candidatures marquées « ADRESSE INVALIDE » (les autres ne sont pas touchées)">🔎 Adresses invalides</button><button class="btn ghost" data-sv="dup" title="Fusionne les lignes du suivi qui désignent la même entreprise (la plus avancée est conservée, rien n’est perdu)">🧹 Doublons</button><button class="btn secondary" data-sv="xlsx" title="Télécharge le suivi au même format que le fichier de référence : Suivi, Stats, Légende, Mails relances, Groupes Cci">⬇ Excel</button><button class="btn ghost" data-sv="csv">⬇ CSV</button></div>
   <div class="sv-count">${rows.length} / ${tot} candidature(s)</div>
   <div class="sv-scroll"><table class="sv-table"><thead><tr><th>N°</th><th>Organisme</th><th>E-mail</th><th>Statut</th><th>Envoi</th><th>Relances</th><th>Info</th><th></th></tr></thead><tbody>${rows.map(c=>`<tr data-id="${c.id}"><td>${c.n0||''}</td><td><b>${escapeHtml(c.o)}</b></td><td>${c.e?`<a href="mailto:${escapeHtml(c.e)}">${escapeHtml(c.e)}</a>`:'—'}</td>
   <td><select data-sv="st" style="--c:${SV_COL[c.s]||'#888'}">${SV_STATUTS.map(s=>`<option ${c.s===s?'selected':''}>${s}</option>`).join('')}</select></td><td>${frD(c.d)}</td><td class="sv-rel">${chip(c)||'—'}</td><td class="sv-info">${escapeHtml((c.n||'').slice(0,140))}</td><td class="sv-act">${svStage(c)===0&&(!c.e||c.s==='À FAIRE SUR SITE')?'<button data-sv="site" title="Ouvrir le site (texte copié)">🌐</button>':''}${svStage(c)===0?'<button data-sv="done" title="Marquer comme fait">✅</button>':''}${c.h&&c.h.length?'<button data-sv="undo" title="Retour en arrière — '+svUndoLbl(c.h[c.h.length-1])+'">↩️</button>':''}${svStage(c)!==null?'<button data-sv="mail" title="Envoyer / relancer">✉️</button>':''}<button data-sv="edit" title="Modifier">✏️</button><button data-sv="del" title="Supprimer">🗑️</button></td></tr>`).join('')}</tbody></table></div>`;
@@ -4424,13 +4564,12 @@ function svAdrApply(c, addr, src, r){
 function svAdrGiveUp(c, tried, site){
   c.adrTried = tried.slice(-12);
   const prevS = c.s, has = (c.n||'').includes('aucune adresse fiable');
-  if(site && prevS===SV_ADR_BAD) c.s = 'À FAIRE SUR SITE';   // acheminé vers le site : n'est plus signalé invalide
   if(!has) c.n = 'Recherche d’adresse du '+frD(todayISO())+' : aucune adresse fiable trouvée'+(site ? ' — postuler via le site : '+site : '')+((c.n||'') ? ' · ' + c.n : '');
   if(c.s!==prevS) svSyncAdStatus(c,false);
 }
 
 async function svAdrFixOne(en){
-  const c = en.c, tried = new Set([(c.e||'').toLowerCase(), ...(c.adrTried||[]), ...(c.adrLog||[]).flatMap(l => [l.old, l.neu].map(x => String(x||'').toLowerCase()))].filter(Boolean));   // + adresses déjà corrigées/rejetées : on n'y revient pas
+  const c = en.c, tried = new Set([(c.e||'').toLowerCase(), ...svMails(c.n), ...(c.adrTried||[]), ...(c.adrLog||[]).flatMap(l => [l.old, l.neu].map(x => String(x||'').toLowerCase()))].filter(Boolean));   // + adresses déjà corrigées/rejetées : on n'y revient pas
   const check = async (a, src) => {
     a = String(a||'').trim().toLowerCase().replace(/^mailto:/,''); if(!a || tried.has(a)) return false; tried.add(a);
     const r = await svMailCheck(a);
@@ -4457,7 +4596,7 @@ async function svAdrFixOne(en){
     if(await check(cand, src)) return 'ok';
   }
   svAdrGiveUp(c, [...tried], site); scheduleSave(); await persistState(); renderSuivi();
-  svAdrLine('   ⛔ '+c.o+' : aucune adresse fiable après '+SV_ADR_TRIES+' essais'+(site ? ' — passé en « '+c.s+' » avec le lien du site' : ''), 'warn');
+  svAdrLine('   ⛔ '+c.o+' : aucune adresse fiable après '+SV_ADR_TRIES+' essais'+(site ? ' — le statut reste « '+c.s+' », lien du site ajouté à la note' : ''), 'warn');
   return 'giveup';
 }
 
@@ -4523,7 +4662,7 @@ document.addEventListener('click', e => {
   const act = t.dataset.sv;
   if(act && act.startsWith('m-')){ svMailAct(act); return; }
   if(act==='g-open'){ svMailGroup(+t.dataset.g); return; }
-  if(act==='popup'){ svPopup(true); return; } if(act==='add'){ svOpenEdit(null); return; } if(act==='csv'){ svCsv(); return; } if(act==='xlsx'){ svXlsx(); return; } if(act==='adr'){ svAdrOpen(); return; } if(act==='cv'){ svCv(); return; }
+  if(act==='popup'){ svPopup(true); return; } if(act==='add'){ svOpenEdit(null); return; } if(act==='csv'){ svCsv(); return; } if(act==='xlsx'){ svXlsx(); return; } if(act==='adr'){ svAdrOpen(); return; } if(act==='dup'){ svDupReport(); return; } if(act==='cv'){ svCv(); return; }
     if(act==='upd'){ (async()=>{ try{ await Promise.all((await navigator.serviceWorker.getRegistrations()).map(r=>r.unregister())); }catch(_){} try{ await Promise.all((await caches.keys()).map(k=>caches.delete(k))); }catch(_){} location.reload(); })(); return; } if(act==='ads'){ svAdsBtn(); return; }
   const row = t.closest('[data-id]'), c = row && svList().find(x=>x.id===row.dataset.id); if(!c) return; ensureSuivi();
   const k = row.dataset.k ? +row.dataset.k : svStage(c);
@@ -4547,7 +4686,7 @@ function svToast(m,undo){ const t = document.createElement('div'); t.className =
   if(undo){ const b = document.createElement('button'); b.className = 'btn ghost'; b.textContent = '↩️ Annuler'; b.style.cssText = 'margin-left:10px;padding:4px 10px;font-size:12.5px;'; b.onclick = () => { t.remove(); undo(); }; t.appendChild(b); }
   document.body.appendChild(t); setTimeout(()=>t.remove(), undo ? 12000 : 9000); }
 async function svBoot(){
-  ensureSuivi(); if(/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints>1 && /Macintosh/.test(navigator.userAgent))) document.documentElement.classList.add('sv-ios'); $id('svm-body').addEventListener('input', svPrev); const mx = await safeStorageGet('sio_bcc_max'); if(mx && +mx.value>=2) svMax = +mx.value;
+  ensureSuivi(); svMergeToast(); if(/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints>1 && /Macintosh/.test(navigator.userAgent))) document.documentElement.classList.add('sv-ios'); $id('svm-body').addEventListener('input', svPrev); const mx = await safeStorageGet('sio_bcc_max'); if(mx && +mx.value>=2) svMax = +mx.value;
   const done = await safeStorageGet('sio_dedupe_v2');           // nettoyage des doublons existants : une fois par appareil
   if(!(done && done.value)){ const r = dedupeExisting(); await safeStorageSet('sio_dedupe_v2','1'); if(r.length) svToast('🧹 '+r.length+' doublon(s) fusionné(s) — restaurables dans la corbeille'); }
   const ad = await safeStorageGet('sio_suivi_ads_v1'); let nA = 0;
