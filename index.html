@@ -446,7 +446,7 @@
       <div class="scan-live-head"><span class="scan-dot"></span><b>Scan web — dernière recherche le <span id="scanHeadDate">14/12/2026</span></b></div>
       <p><b>Veille actualisée — 14/12/2026 :</b> le dossier conserve les annonces 2026 comme repères historiques (elles ne doivent pas être considérées comme ouvertes). Une annonce 2027 de BTS SIO publiée aujourd'hui par MyDigitalSchool concerne un poste d'administrateur systèmes et réseaux à Rennes, niveau Bac/Bac+1 ; l'entreprise partenaire n'est pas nommée publiquement. Piste nouvelle conservée : <b>2K Network</b> (rubrique Alternance Réseaux &amp; développement). <b>SII Ouest</b> et <b>NowBrains</b> sont considérées comme déjà présentes dans le carnet de candidatures et ne sont pas recréées ici. Ces pistes ne constituent pas une promesse de poste BTS SIO SISR : demander confirmation d'un contrat d'apprentissage pour septembre 2027.</p>
 
-      <p>🔎 <b>Veille en 3 scans distincts :</b> <b>Ciblé</b> et <b>Élargi</b> recherchent des annonces et CFA ; le bouton <b>Scanner entreprises</b> mène une recherche séparée d’employeurs potentiels autour de Rennes, même sans annonce publiée. Il vérifie les sites officiels et ne renseigne un e-mail que s’il est publié sur une source officielle ; sinon, il ajoute le lien de candidature spontanée. Les entreprises dont le site n’offre aucune candidature spontanée sont écartées. Les doublons sont écartés : même entreprise sous un autre nom (ville, SAS, Group, agence), même e-mail ou même domaine qu’une candidature déjà au suivi. Les e-mails trouvés sont contrôlés (domaine) avant ajout. Chaque clic lance jusqu’à 3 recherches sur des pistes différentes (MSP, ESN, réseaux, cybersécurité, santé…) jusqu’à trouver des entreprises nouvelles. Clé API Groq gratuite requise — à coller une seule fois via <b>🔑 Clé API</b>. Si Groq coupe un scan en route (limite atteinte ou requête trop volumineuse 413), il <b>reprend tout seul</b> — après le compte à rebours ou une courte pause — jusqu'à ce que toutes les recherches soient terminées (6/6). Garde la page ouverte.</p>
+      <p>🔎 <b>Veille en 3 scans distincts :</b> <b>Ciblé</b> et <b>Élargi</b> recherchent des annonces et CFA ; le bouton <b>Scanner entreprises</b> mène une recherche séparée d’employeurs potentiels autour de Rennes, même sans annonce publiée. Il se lance aussi tout seul <b>1 fois par jour</b> à l’ouverture de l’appli (case « 🔁 Scan auto entreprises » de l’onglet Suivi ; clé Groq requise). Il vérifie les sites officiels et ne renseigne un e-mail que s’il est publié sur une source officielle ; sinon, il ajoute le lien de candidature spontanée. Les entreprises dont le site n’offre aucune candidature spontanée sont écartées. Les doublons sont écartés : même entreprise sous un autre nom (ville, SAS, Group, agence), même e-mail ou même domaine qu’une candidature déjà au suivi. Les e-mails trouvés sont contrôlés (domaine) avant ajout. Chaque clic lance jusqu’à 3 recherches sur des pistes différentes (MSP, ESN, réseaux, cybersécurité, santé…) jusqu’à trouver des entreprises nouvelles. Clé API Groq gratuite requise — à coller une seule fois via <b>🔑 Clé API</b>. Si Groq coupe un scan en route (limite atteinte ou requête trop volumineuse 413), il <b>reprend tout seul</b> — après le compte à rebours ou une courte pause — jusqu'à ce que toutes les recherches soient terminées (6/6). Garde la page ouverte.</p>
       <div class="scan-actions">
         <button class="btn primary" id="scanNowBtn" type="button">🔎 Scanner — Ciblé</button>
         <button class="btn secondary" id="scanWideBtn" type="button">🌐 Scanner — Élargi</button>
@@ -2701,7 +2701,25 @@ function allListings(){
   ];
   const svScanAngle = () => { try{ return Math.max(0, parseInt(localStorage.getItem('sio_scan_ent_angle'),10) || 0); }catch(e){ return 0; } };
   const svScanAngleSet = n => { try{ localStorage.setItem('sio_scan_ent_angle', String(n % SV_SCAN_ANGLES.length)); }catch(e){} };
-  async function scanPotentialEmployers(){
+  let svEntScanOk = false;
+  const svAutoEntOn = () => { try{ return localStorage.getItem('sio_scan_ent_auto') !== '0'; }catch(e){ return true; } };
+  /* Scan automatique des entreprises : 1 fois par jour, à l'ouverture de l'appli (ou au retour dessus) — conditions strictes, silencieux en cas de souci */
+  async function svAutoEntScan(why){
+    try{
+      if(!svAutoEntOn() || document.visibilityState==='hidden' || navigator.onLine===false) return;
+      const today = todayISO(), ls = localStorage;
+      if(ls.getItem('sio_scan_ent_auto_last')===today) return;                                          // déjà fait aujourd'hui
+      if(Date.now() - (parseInt(ls.getItem('sio_scan_ent_auto_try'),10)||0) < 30*60000) return;         // un essai toutes les 30 min au plus
+      const b = document.getElementById('scanEmployersBtn');
+      if(!b || b.disabled || scanCooldownUntil > Date.now() || document.querySelector('.modal-overlay.open,.sv-ov.open:not(#svPop)')) return;   // scan en cours, limite Groq ou fenêtre de saisie ouverte (la fenêtre des relances ne bloque pas)
+      const key = groqApiKey || await loadGroqKey(); if(!key) return;                                   // sans clé : silence (jamais de fenêtre de clé en automatique)
+      ls.setItem('sio_scan_ent_auto_try', String(Date.now())); svEntScanOk = false;
+      await scanPotentialEmployers({ auto:true });
+      if(svEntScanOk) ls.setItem('sio_scan_ent_auto_last', today);
+    }catch(e){ console.error('Scan auto entreprises ('+why+')', e); }
+  }
+  async function scanPotentialEmployers(opts){
+    const auto = !!(opts && opts.auto === true);
     const statusEl=document.getElementById('scanStatus');
     const lock = on => ['scanEmployersBtn','scanNowBtn','scanWideBtn','verifyBtn'].forEach(id => { const b=document.getElementById(id); if(b) b.disabled=on; });
     if(scanCooldownUntil>Date.now()){ statusEl.className='scan-status err'; statusEl.textContent='⏱️ Limite Groq : attendre le compte à rebours avant le scan entreprises.'; return; }
@@ -2769,11 +2787,14 @@ function allListings(){
     if(st.pool) msg+=' Dont '+st.pool+' issue(s) de la veille déjà vérifiée du 16/12.';
     if(st.added) msg+=' Les capacités d’accueil restent à confirmer directement.';
     if(stopErr){
-      if(['BAD_KEY','PAYLOAD_TOO_LARGE','RATE_LIMIT'].includes(stopErr.message)){ handleGroqError(stopErr, statusEl, 'scan entreprises'); statusEl.textContent=msg+' '+statusEl.textContent; }
+      if(auto && stopErr.message==='BAD_KEY'){ statusEl.className='scan-status err'; statusEl.textContent=msg+' 🔑 Clé Groq refusée : corrige-la via « Clé API ».'; }
+      else if(['BAD_KEY','PAYLOAD_TOO_LARGE','RATE_LIMIT'].includes(stopErr.message)){ handleGroqError(stopErr, statusEl, 'scan entreprises'); statusEl.textContent=msg+' '+statusEl.textContent; }
       else { statusEl.className='scan-status err'; statusEl.textContent=msg+' ⚠️ Interrompu ('+(stopErr.message||'erreur inconnue')+').'; }
       return;
     }
     statusEl.className='scan-status '+(st.added ? 'ok' : 'err'); statusEl.textContent=msg;
+    svEntScanOk = true;
+    if(auto && st.added) svToast('🏢 Veille automatique : '+st.added+' entreprise(s) ajoutée(s) au suivi');
   }
 
   async function scanLiveCore(mode = 'targeted', isAuto = false){
@@ -4129,7 +4150,7 @@ function renderSuivi(){
   ${grpHtml}
   <div class="sv-panel"><h3>À venir (30 jours)</h3>${up.length?up.map(u=>`<div class="sv-line">${frD(u.date)} · <b>${escapeHtml(u.c.o)}</b> — ${u.txt}</div>`).join(''):'<div class="sv-line">Aucune échéance dans les 30 prochains jours.</div>'}</div>
   <div class="sv-tools"><input id="svQ" type="search" placeholder="Rechercher (organisme, e-mail, info)…" value="${escapeHtml(svFilter.q)}"><select id="svSt"><option value="all">Tous les statuts</option>${SV_STATUTS.map(s=>`<option ${svFilter.st===s?'selected':''}>${s}</option>`).join('')}</select>
-  <label class="chk"><input type="checkbox" id="svDue" ${svFilter.due?'checked':''}> Relances dues</label><button class="btn primary" data-sv="add">+ Candidature</button><button class="btn ghost" data-sv="addcfa" title="Candidature déjà envoyée en dehors de l’appli (via un CFA, un site…)">📨 Hors appli / CFA</button><button class="btn ghost" data-sv="cv">📎 CV</button><button class="btn ghost" data-sv="upd" title="Vide le cache de l’appli installée puis recharge (vos données sont conservées)">🔄 v13</button><button class="btn ghost" data-sv="ads" title="Ajoute aux annonces les entreprises du suivi qui n’y sont pas">↔ Entreprises → annonces</button><button class="btn secondary" data-sv="adr" title="Corrige les adresses des candidatures marquées « ADRESSE INVALIDE » (les autres ne sont pas touchées)">🔎 Adresses invalides</button><button class="btn ghost" data-sv="dup" title="Fusionne les lignes du suivi qui désignent la même entreprise (la plus avancée est conservée, rien n’est perdu)">🧹 Doublons</button><button class="btn secondary" data-sv="xlsx" title="Télécharge le suivi au même format que le fichier de référence : Suivi, Stats, Légende, Mails relances, Groupes Cci">⬇ Excel</button><button class="btn ghost" data-sv="csv">⬇ CSV</button></div>
+  <label class="chk"><input type="checkbox" id="svDue" ${svFilter.due?'checked':''}> Relances dues</label><label class="chk" title="Lance « Scanner entreprises » tout seul 1 fois par jour à l’ouverture de l’appli (clé Groq requise)"><input type="checkbox" id="svAutoEnt" ${svAutoEntOn()?'checked':''}> 🔁 Scan auto entreprises</label><button class="btn primary" data-sv="add">+ Candidature</button><button class="btn ghost" data-sv="addcfa" title="Candidature déjà envoyée en dehors de l’appli (via un CFA, un site…)">📨 Hors appli / CFA</button><button class="btn ghost" data-sv="cv">📎 CV</button><button class="btn ghost" data-sv="upd" title="Vide le cache de l’appli installée puis recharge (vos données sont conservées)">🔄 v13</button><button class="btn ghost" data-sv="ads" title="Ajoute aux annonces les entreprises du suivi qui n’y sont pas">↔ Entreprises → annonces</button><button class="btn secondary" data-sv="adr" title="Corrige les adresses des candidatures marquées « ADRESSE INVALIDE » (les autres ne sont pas touchées)">🔎 Adresses invalides</button><button class="btn ghost" data-sv="dup" title="Fusionne les lignes du suivi qui désignent la même entreprise (la plus avancée est conservée, rien n’est perdu)">🧹 Doublons</button><button class="btn secondary" data-sv="xlsx" title="Télécharge le suivi au même format que le fichier de référence : Suivi, Stats, Légende, Mails relances, Groupes Cci">⬇ Excel</button><button class="btn ghost" data-sv="csv">⬇ CSV</button></div>
   <div class="sv-count">${rows.length} / ${tot} candidature(s)</div>
   <div class="sv-scroll"><table class="sv-table"><thead><tr><th>N°</th><th>Organisme</th><th>E-mail</th><th>Statut</th><th>Envoi</th><th>Relances</th><th>Info</th><th></th></tr></thead><tbody>${rows.map(c=>`<tr data-id="${c.id}"><td>${c.n0||''}</td><td><b>${escapeHtml(c.o)}</b></td><td>${c.e?`<a href="mailto:${escapeHtml(c.e)}">${escapeHtml(c.e)}</a>`:'—'}</td>
   <td><select data-sv="st" style="--c:${SV_COL[c.s]||'#888'}">${SV_STATUTS.map(s=>`<option ${c.s===s?'selected':''}>${s}</option>`).join('')}</select></td><td>${frD(c.d)}</td><td class="sv-rel">${chip(c)||'—'}</td><td class="sv-info">${escapeHtml((c.n||'').slice(0,140))}</td><td class="sv-act">${svStage(c)===0&&(!c.e||c.s==='À FAIRE SUR SITE')?'<button data-sv="site" title="Ouvrir le site (texte copié)">🌐</button>':''}${svStage(c)===0?'<button data-sv="done" title="Marquer comme fait">✅</button>':''}${c.h&&c.h.length?'<button data-sv="undo" title="Retour en arrière — '+svUndoLbl(c.h[c.h.length-1])+'">↩️</button>':''}${svStage(c)!==null?'<button data-sv="mail" title="Envoyer / relancer">✉️</button>':''}<button data-sv="edit" title="Modifier">✏️</button><button data-sv="del" title="Supprimer">🗑️</button></td></tr>`).join('')}</tbody></table></div>`;
@@ -4816,7 +4837,7 @@ async function svBoot(){
   const sn = await safeStorageGet('sio_suivi_snooze');
   if(!(sn && sn.value===todayISO())) svPopup(false);
 }
-window.__radar = { svAddPool, autoBackup, autoRing, scanGuard, autoMetrics, curState, openAutoBackups, getState, svUndoMany, svSyncAdStatus, svGroups, svMarkSent, svPersonal, svStage, svMailto, svMailRow, svMailAd, svMailAct, svOpenMail, svMissions, setMax:n=>{ svMax=n; }, todayISO, allListings, get base(){ return BASE_LISTINGS; }, bacAuto, isBacOk, sameJob, findDup, dedupeExisting, svDue, svNext, svRelances, svList, coreTok, empKey, lvlRank, setView, renderSuivi, svPopup, svCsv, get suivi(){ return suivi; } };
+window.__radar = { svAutoEntScan, svAddPool, autoBackup, autoRing, scanGuard, autoMetrics, curState, openAutoBackups, getState, svUndoMany, svSyncAdStatus, svGroups, svMarkSent, svPersonal, svStage, svMailto, svMailRow, svMailAd, svMailAct, svOpenMail, svMissions, setMax:n=>{ svMax=n; }, todayISO, allListings, get base(){ return BASE_LISTINGS; }, bacAuto, isBacOk, sameJob, findDup, dedupeExisting, svDue, svNext, svRelances, svList, coreTok, empKey, lvlRank, setView, renderSuivi, svPopup, svCsv, get suivi(){ return suivi; } };
 
 
   function init(){
@@ -4836,7 +4857,10 @@ window.__radar = { svAddPool, autoBackup, autoRing, scanGuard, autoMetrics, curS
     // 4) Clé API Groq, aussi en tâche de fond.
     loadGroqKey();
     // 5) Sauvegarde automatique : à l'ouverture (si la dernière copie a plus de 6 h) et à la fermeture/mise en arrière-plan (si > 30 min)
-    setTimeout(() => autoTick('ouverture', 6*3600000), 6000); document.addEventListener('visibilitychange', () => { if(document.visibilityState==='hidden') autoTick('fermeture', 30*60000); });
+    setTimeout(() => svAutoEntScan('ouverture'), 20000); setInterval(() => svAutoEntScan('veille'), 30*60000);
+  document.addEventListener('visibilitychange', () => { if(document.visibilityState==='visible') setTimeout(() => svAutoEntScan('retour'), 3000); });
+  document.addEventListener('change', e => { if(e.target && e.target.id==='svAutoEnt'){ try{ localStorage.setItem('sio_scan_ent_auto', e.target.checked ? '1' : '0'); }catch(_){} svToast(e.target.checked ? '🔁 Scan auto des entreprises activé (1 fois par jour)' : '⏸ Scan auto des entreprises désactivé'); } });
+  setTimeout(() => autoTick('ouverture', 6*3600000), 6000); document.addEventListener('visibilitychange', () => { if(document.visibilityState==='hidden') autoTick('fermeture', 30*60000); });
   }
 
   init();
