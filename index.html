@@ -1559,6 +1559,7 @@ function allListings(){
     const idx = customListings.findIndex(x=>x.id===id);
     if(idx !== -1) customListings.splice(idx, 1);
     if(wasBase && !hiddenIds.includes(id)) hiddenIds.push(id);
+    { const jk = svJobKey(item); if(!hiddenIds.includes(jk)) hiddenIds.push(jk); }   // mémoire durable : le scan ne la proposera plus
 
     delete itemStates[id];
     scheduleSave();
@@ -1566,10 +1567,11 @@ function allListings(){
     updateTrashBadge();
   }
 
-  function svTrashRow(c){
+  function svTrashRow(c, keep){
     const i = suivi.findIndex(x=>x.id===c.id); if(i<0) return;
+    { const tk='sv:'+svKey(String(c.o).replace(/\s+–\s+[^–]+$/,'')); if(!hiddenIds.includes(tk)) hiddenIds.push(tk); }
     trash.unshift({ item:{ id:c.id, entreprise:c.o, poste:'Candidature suivie — '+(c.s||'') }, suivi:{...c}, deletedAt:Date.now() });
-    if(trash.length > TRASH_CAP) trash.length = TRASH_CAP;
+    if(!keep && trash.length > TRASH_CAP) trash.length = TRASH_CAP;
     suivi.splice(i,1); if(c.vp && !hiddenIds.includes(c.id)) hiddenIds.push(c.id);
   }
   function restoreFromTrash(idx){
@@ -1577,14 +1579,15 @@ function allListings(){
     if(!entry) return;
     if(entry.suivi){
       ensureSuivi(); if(!suivi.some(x=>x.id===entry.suivi.id)){ suivi.push({...entry.suivi}); suivi.sort((a,b)=>a.o.localeCompare(b.o,'fr',{sensitivity:'base'})); }
-      hiddenIds = hiddenIds.filter(h=>h!==entry.suivi.id); trash.splice(idx,1); svSave(); renderTrashModal(); updateTrashBadge(); return;
+      { const tk='sv:'+svKey(String(entry.suivi.o).replace(/\s+–\s+[^–]+$/,'')); hiddenIds = hiddenIds.filter(h=>h!==entry.suivi.id && h!==tk); } trash.splice(idx,1); svSave(); renderTrashModal(); updateTrashBadge(); return;
     }
     if(entry.wasBase){
-      hiddenIds = hiddenIds.filter(hid=>hid!==entry.item.id);
+      hiddenIds = hiddenIds.filter(hid=>hid!==entry.item.id && hid!==svJobKey(entry.item));
       if(entry.wasEditedBase) customListings.push({...entry.item, _editedBase:true});
     } else {
       customListings.push({...entry.item});
     }
+    hiddenIds = hiddenIds.filter(hid=>hid!==svJobKey(entry.item));   // restaurée : le scan peut de nouveau la reconnaître
     trash.splice(idx,1);
     scheduleSave();
     renderAll();
@@ -2459,6 +2462,12 @@ function allListings(){
 
   /* ============ COOLDOWN SCAN (respecte la vraie limite Groq quand connue, sinon repli qui s'allonge) ============ */
   let scanCooldownUntil = 0; // timestamp ms ; 0 = pas de cooldown actif
+  /* Scan entreprises : progression mémorisée (jour, nb de recherches terminées) → après un quota ou une coupure, on reprend à la recherche suivante au lieu de repartir de 1/3 */
+  const SV_ENT_MAX = 3;
+  let svEntResume = false, svEntResumeCount = 0;
+  const svEntFresh = () => ({ day:todayISO(), done:0, added:0, returned:0 });
+  const svEntCycle = () => { try{ const c = JSON.parse(localStorage.getItem('sio_scan_ent_cycle')||'null'); return (c && c.day===todayISO() && c.done>0 && c.done<SV_ENT_MAX) ? c : svEntFresh(); }catch(e){ return svEntFresh(); } };
+  const svEntCycleSet = c => { try{ if(c) localStorage.setItem('sio_scan_ent_cycle', JSON.stringify(c)); else localStorage.removeItem('sio_scan_ent_cycle'); }catch(e){} };
   let scanCooldownScope = null; // 'day' | 'minute' | null (origine inconnue) — pour le libellé affiché
   let scanCooldownTimer = null;
   let consecutiveRateLimitHits = 0; // remis à 0 dès qu'un appel Groq réussit ; sert au repli progressif
@@ -2542,7 +2551,7 @@ function allListings(){
   }
   const scanResumeReady = loadScanResume();
   function cancelAutoResume(){
-    autoResume = newAutoResume();
+    autoResume = newAutoResume(); svEntResume = false;
     const st = document.getElementById('scanStatus');
     if(st){
       st.className = 'scan-status';
@@ -2583,15 +2592,16 @@ function allListings(){
         autoResume.count++;
         scanLive(m, true).catch(e=>console.error('Reprise automatique du scan impossible', e));
       }
+      if(svEntResume){ svEntResume = false; svEntResumeCount++; scanPotentialEmployers({ auto:true }).catch(e=>console.error('Reprise du scan entreprises impossible', e)); }
       return;
     }
-    if(cancelBtn) cancelBtn.style.display = autoResume.mode ? '' : 'none';
+    if(cancelBtn) cancelBtn.style.display = (autoResume.mode || svEntResume) ? '' : 'none';
     if(label){
       const scopeTxt = scanCooldownScope==='day' ? ' — quota JOURNALIER Groq' : (scanCooldownScope==='minute' ? ' — limite par minute' : '');
       const whyTxt = autoResume.reason === 'error' ? ' (requêtes en échec — nouvel essai)' : ` (limite Groq${scopeTxt})`;
       label.textContent = autoResume.mode
         ? `🔁 Reprise automatique du scan dans ${fmtDurationFr(remaining)} — ${autoResume.done}/${autoResume.total} recherches terminées${whyTxt}. Garde cette page ouverte.`
-        : `⏱️ Prochain scan possible dans ${fmtDurationFr(remaining)} (limite Groq${scopeTxt})`;
+        : (svEntResume ? `🔁 Reprise automatique du scan entreprises dans ${fmtDurationFr(remaining)} — ${svEntCycle().done}/${SV_ENT_MAX} recherches terminées (limite Groq${scopeTxt}). Garde cette page ouverte.` : `⏱️ Prochain scan possible dans ${fmtDurationFr(remaining)} (limite Groq${scopeTxt})`);
     }
     scanCooldownTimer = setTimeout(tickScanCooldown, 1000);
   }
@@ -2726,14 +2736,16 @@ function allListings(){
     const key=groqApiKey || await loadGroqKey();
     if(!key){ statusEl.className='scan-status err'; statusEl.textContent='🔑 Configure d’abord la clé API Groq.'; openKeyModal(); return; }
     lock(true);
-    const MAX_PASSES=3, TARGET_NEW=4, today=todayISO();
+    const MAX_PASSES=SV_ENT_MAX, TARGET_NEW=4, today=todayISO();
     const st={ passes:0, returned:0, added:0, withMail:0, skipped:[], invalid:0, mailDropped:0, empty:0, partial:0 }, seen=[];
     let stopErr=null, ai=svScanAngle(), next=0;
+    const cyc=svEntCycle(), from0=cyc.done, added0=cyc.added||0, ret0=cyc.returned||0;
+    const donePass = p => { cyc.done=p; svEntCycleSet({ day:today, done:p, added:added0+st.added, returned:ret0+st.returned }); };
     try{
-      ensureSuivi();
+      ensureSuivi(); svReadDown = 0;
       const pool=svAddPool(); st.pool=pool.length; st.poolMail=pool.filter(c=>c.e).length;
       next=Math.max(140,...suivi.map(x=>Number(x&&x.n0)||0))+1;
-      for(let pass=1; pass<=MAX_PASSES && st.added<TARGET_NEW && !stopErr; pass++){
+      for(let pass=from0+1; pass<=MAX_PASSES && (added0+st.added)<TARGET_NEW && !stopErr; pass++){
         const angle=SV_SCAN_ANGLES[ai % SV_SCAN_ANGLES.length]; ai++; svScanAngleSet(ai); st.passes++;
         statusEl.className='scan-status'; statusEl.textContent=`🏢 Recherche ${pass}/${MAX_PASSES} — ${angle}…`;
         const prompt=`Effectue une recherche web réelle et récente : entreprises implantées à Rennes ou à moins de 60 km (Ille-et-Vilaine : Cesson-Sévigné, Saint-Grégoire, Bruz, Chantepie, Betton, Vitré, Fougères…) qui pourraient accueillir un apprenti BTS SIO SISR en septembre 2027. Piste de cette recherche : ${angle}. Exclure CFA et organismes de formation, et les entreprises uniquement développement web ou commerce. Ne garder QUE les entreprises dont le site officiel permet réellement une candidature spontanée (formulaire, page dédiée ou e-mail de recrutement publié) : écarte toutes les autres. Entreprises déjà vues, à ne pas répéter : ${seen.slice(-40).join(' ; ')||'aucune'}. Réponds UNIQUEMENT par un tableau JSON de 3 à 8 objets, très compact : [{"n":"nom","v":"ville","s":"site officiel (URL)","e":"e-mail de recrutement ou de contact publié, sinon vide","src":"URL de la page où figure l'e-mail","c":"URL exacte de la page ou du formulaire de candidature spontanée (carrières, recrutement, nous rejoindre), sinon vide","i":"indice de recrutement en 10 mots maximum"}]. Ne jamais deviner ni fabriquer une adresse e-mail : e vide si elle n'est pas publiée explicitement sur le site officiel.`;
@@ -2743,56 +2755,68 @@ function allListings(){
           if(e1 && e1.message==='PAYLOAD_TOO_LARGE'){ try{ raw=await callGroqWithSearch(prompt,statusEl,{light:true}); }catch(e2){ stopErr=e2; } }
           else stopErr=e1;
         }
-        if(stopErr) break;
+        if(stopErr){ ai--; svScanAngleSet(ai); break; }          // la recherche interrompue sera retentée telle quelle à la reprise
         consecutiveRateLimitHits=0;
         const parsed=svParseObjects(raw); if(parsed.partial) st.partial++;
-        if(!parsed.items.length){ st.empty++; continue; }
+        if(!parsed.items.length){ st.empty++; donePass(pass); continue; }
         for(const x of parsed.items){
           const name=String(x&&(x.n||x.nom)||'').trim(), site=svScanSite(x&&(x.s||x.site)); let email=String(x&&(x.e||x.email)||'').trim().toLowerCase();
           if(!name) continue;
           st.returned++; seen.push(name);
           if(!site || !svKey(name)){ st.invalid++; continue; }
+          if(hiddenIds.includes('sv:'+svKey(name))){ st.skipped.push(name+' (supprimée du suivi)'); continue; }
           const dup=svFindDup(name, site, email);
           if(dup){ st.skipped.push(name+' ≈ '+dup.o); continue; }
-          const src=String(x.src||x.email_source||'').trim(); let mailNote='';
+          const src=String(x.src||x.email_source||'').trim(); let mailNote='', mailUnver=false, mailOk=false;
           if(email){
-            if(!src || !SV_MAIL_RX.test(email) || SV_BAD_MAILBOX.test(email)) email='';
-            else{ const chk=await svMailCheck(email); if(chk.ok===false){ mailNote=' (adresse trouvée écartée : '+chk.why+')'; email=''; st.mailDropped++; } }
+            if(!src || !SV_MAIL_RX.test(email) || SV_BAD_MAILBOX.test(email) || !svSrcOk(src, email, site)){ email=''; mailNote=' (adresse écartée : source non vérifiable)'; st.mailDropped++; }
+            else{ const chk=await svMailCheck(email); if(chk.ok===false){ mailNote=' (adresse trouvée écartée : '+chk.why+')'; email=''; st.mailDropped++; } else { const v=await svVerifyMail(email, src); if(v===false){ mailNote=' (adresse écartée : absente de la page source)'; email=''; st.mailDropped++; } else if(v===null) mailUnver=true; else mailOk=true; } }
           }
-          const cand=svScanSite(x.c||x.lien_candidature), ville=String(x.v||x.ville||'').trim();
+          let cand=svScanSite(x.c||x.lien_candidature), candUnver=false; const ville=String(x.v||x.ville||'').trim();
+          if(cand && !svCandOk(cand, site)){ cand=''; st.candDropped=(st.candDropped||0)+1; }
+          else if(cand){ const v=await svVerifyCand(cand); if(v===false){ cand=''; st.candDropped=(st.candDropped||0)+1; } else if(v===null) candUnver=true; }
           if(!email && !svSpontOk(cand)){ st.noSpont=(st.noSpont||0)+1; st.invalid++; continue; }   // ni e-mail publié ni page de candidature spontanée : écartée
           const indice=String(x.i||x.indices||'Activité technique locale pertinente ; capacité d’accueil à confirmer.').trim();
-          const note='VEILLE ENTREPRISE — scan du '+frD(today)+'. '+indice+' — '+[site, cand ? 'Candidature : '+cand : '', email ? 'E-mail officiel publié : '+email+' ('+src+')' : 'Aucun e-mail de recrutement vérifié : utiliser le site/formulaire officiel.'+mailNote].filter(Boolean).join(' — ');
+          const note='VEILLE ENTREPRISE — scan du '+frD(today)+'. '+indice+' — '+[cand ? 'Candidature : '+cand+(candUnver ? ' (non vérifiée)' : ' ✔') : '', site, email ? 'E-mail officiel publié : '+email+' ('+src+')'+(mailOk ? ' ✔ retrouvé sur la page' : mailUnver ? ' (non vérifié automatiquement)' : '') : 'Aucun e-mail de recrutement vérifié : utiliser le site/formulaire officiel.'+mailNote].filter(Boolean).join(' — ');
           suivi.push({ id:'s'+Date.now()+String(st.added), n0:next, o:name+(ville ? ' – '+ville : ''), e:email, s:email ? 'À ENVOYER' : 'À FAIRE SUR SITE', d:'', n:note, d1:'', d2:'', d3:'', r1:'', r2:'', r3:'', w:(cand&&svSpontOk(cand)?cand:site), veille:today });
-          next++; st.added++; if(email) st.withMail++;
+          next++; st.added++; if(email) st.withMail++; if(mailUnver||candUnver) st.unver=(st.unver||0)+1;
         }
-        await persistState(); renderAll(); updateScanHead();            // chaque passage est enregistré tout de suite
+        await persistState(); renderAll(); updateScanHead(); donePass(pass);            // chaque passage est enregistré tout de suite
       }
     }catch(e){ stopErr=e; }
     finally{ lock(false); }
     if(st.pool){ st.added+=st.pool; st.withMail+=st.poolMail; }
     const sk=st.skipped.length;
     let msg;
-    if(st.added){
+    if(stopErr){
+      msg=`🏢 Veille entreprises : ${cyc.done}/${MAX_PASSES} recherche(s) terminée(s)${st.added ? ', '+st.added+' nouvelle(s) entreprise(s) ajoutée(s)' : ''}.`;
+    }else if(st.added){
       msg=`🏢 Veille entreprises : ${st.added} nouvelle(s) entreprise(s) ajoutée(s) aux candidatures (${st.withMail} avec e-mail vérifié → « À ENVOYER », ${st.added-st.withMail} avec lien du site → « À FAIRE SUR SITE »).`;
     }else if(st.returned){
       msg=`🏢 Veille entreprises : Groq a proposé ${st.returned} entreprise(s), mais aucune n’est nouvelle ou exploitable.`;
     }else{
       msg=`🏢 Veille entreprises : Groq n’a renvoyé aucune entreprise exploitable (${st.empty ? 'réponse vide ou illisible' : 'recherche interrompue'}). Ce n’est pas normal : relance, une autre piste sera utilisée.`;
     }
-    msg+=` ${st.passes} recherche(s)${st.partial ? ', '+st.partial+' réponse(s) coupée(s) récupérée(s) en partie' : ''}.`;
+    if(!stopErr) msg+=` ${st.passes} recherche(s)${st.partial ? ', '+st.partial+' réponse(s) coupée(s) récupérée(s) en partie' : ''}.`;
     if(sk) msg+=` Déjà au suivi, ignorée(s) : ${sk} (${st.skipped.slice(0,4).join(' ; ')}${sk>4 ? ' …' : ''}).`;
     const nSp = st.noSpont||0, nSi = st.invalid-nSp; if(nSi>0) msg+=` ${nSi} écartée(s) faute de site officiel (annuaire, réseau social ou URL invalide).`; if(nSp) msg+=` ${nSp} écartée(s) sans e-mail publié ni page de candidature.`;
-    if(st.mailDropped) msg+=` ${st.mailDropped} e-mail(s) écarté(s) (domaine sans messagerie).`;
+    if(st.mailDropped) msg+=` ${st.mailDropped} e-mail(s) écarté(s) (source non vérifiable, absent de la page ou domaine sans messagerie).`;
+    if(st.candDropped) msg+=` ${st.candDropped} lien(s) de candidature écarté(s) (hors site, simple accueil ou page introuvable).`;
+    if(st.unver) msg+=` ${st.unver} ligne(s) non vérifiée(s) automatiquement (lecteur de pages indisponible).`;
     if(st.pool) msg+=' Dont '+st.pool+' issue(s) de la veille déjà vérifiée du 16/12.';
     if(st.added) msg+=' Les capacités d’accueil restent à confirmer directement.';
     if(stopErr){
+      if(stopErr.message==='RATE_LIMIT' && svEntResumeCount < AUTO_RESUME_MAX) svEntResume = true;   // reprise automatique à la fin du compte à rebours
       if(auto && stopErr.message==='BAD_KEY'){ statusEl.className='scan-status err'; statusEl.textContent=msg+' 🔑 Clé Groq refusée : corrige-la via « Clé API ».'; }
-      else if(['BAD_KEY','PAYLOAD_TOO_LARGE','RATE_LIMIT'].includes(stopErr.message)){ handleGroqError(stopErr, statusEl, 'scan entreprises'); statusEl.textContent=msg+' '+statusEl.textContent; }
+      else if(['BAD_KEY','PAYLOAD_TOO_LARGE','RATE_LIMIT'].includes(stopErr.message)){ handleGroqError(stopErr, statusEl, 'scan entreprises'); statusEl.textContent=msg+' '+statusEl.textContent; if(svEntResume) statusEl.textContent+=` 🔁 Le scan entreprises reprendra tout seul à la recherche ${cyc.done+1}/${MAX_PASSES} à la fin du compte à rebours (garde cette page ouverte).`; }
       else { statusEl.className='scan-status err'; statusEl.textContent=msg+' ⚠️ Interrompu ('+(stopErr.message||'erreur inconnue')+').'; }
       return;
     }
-    statusEl.className='scan-status '+(st.added ? 'ok' : 'err'); statusEl.textContent=msg;
+    const fullDone = (from0+st.passes) >= MAX_PASSES, anomaly = (ret0+st.returned)===0 && !st.added;   // rouge seulement si AUCUNE recherche n'a rien rendu de lisible
+    if(!anomaly) msg+= fullDone ? ` ✅ Les ${MAX_PASSES} recherches sont terminées.` : ' ✅ Objectif atteint : scan terminé.';
+    if(from0) msg+=` Reprise à la recherche ${from0+1}/${MAX_PASSES} ; total du scan : ${added0+st.added} nouvelle(s).`;
+    svEntCycleSet(null); svEntResume=false; svEntResumeCount=0; try{ localStorage.setItem('sio_scan_ent_auto_last', today); }catch(e){}
+    statusEl.className='scan-status '+(anomaly ? 'err' : 'ok'); statusEl.textContent=msg;
     svEntScanOk = true;
     if(auto && st.added) svToast('🏢 Veille automatique : '+st.added+' entreprise(s) ajoutée(s) au suivi');
   }
@@ -2938,7 +2962,7 @@ function allListings(){
           found.forEach(it=>{
             if(!it || !it.poste || !it.entreprise) return;
             if(OFF_TOPIC_POSTE_RX.test(it.poste)) return; // hors-profil (commercial/vente) — filtré même si le modèle l'a quand même renvoyé
-            const isDup = !!findDup({ id:'new', poste:it.poste, entreprise:it.entreprise, lien:it.lien, lieu:it.lieu||'', niveau:it.niveau||'', niveauCible:it.niveauCible||'BTS', accessibleBac:!!it.accessibleBac, cycle:/2027/.test((it.datePublication||'')+(it.echeance||'')+(it.debut||'')) ? '2027' : '2026' }, allListings());
+            const isDup = hiddenIds.includes(svJobKey(it)) || !!findDup({ id:'new', poste:it.poste, entreprise:it.entreprise, lien:it.lien, lieu:it.lieu||'', niveau:it.niveau||'', niveauCible:it.niveauCible||'BTS', accessibleBac:!!it.accessibleBac, cycle:/2027/.test((it.datePublication||'')+(it.echeance||'')+(it.debut||'')) ? '2027' : '2026' }, svDedupPool());
             if(isDup) return;
             customListings.push({
               id:'scan-'+Date.now()+'-'+totalAdded, ref:null,
@@ -4150,7 +4174,7 @@ function renderSuivi(){
   ${grpHtml}
   <div class="sv-panel"><h3>À venir (30 jours)</h3>${up.length?up.map(u=>`<div class="sv-line">${frD(u.date)} · <b>${escapeHtml(u.c.o)}</b> — ${u.txt}</div>`).join(''):'<div class="sv-line">Aucune échéance dans les 30 prochains jours.</div>'}</div>
   <div class="sv-tools"><input id="svQ" type="search" placeholder="Rechercher (organisme, e-mail, info)…" value="${escapeHtml(svFilter.q)}"><select id="svSt"><option value="all">Tous les statuts</option>${SV_STATUTS.map(s=>`<option ${svFilter.st===s?'selected':''}>${s}</option>`).join('')}</select>
-  <label class="chk"><input type="checkbox" id="svDue" ${svFilter.due?'checked':''}> Relances dues</label><label class="chk" title="Lance « Scanner entreprises » tout seul 1 fois par jour à l’ouverture de l’appli (clé Groq requise)"><input type="checkbox" id="svAutoEnt" ${svAutoEntOn()?'checked':''}> 🔁 Scan auto entreprises</label><button class="btn primary" data-sv="add">+ Candidature</button><button class="btn ghost" data-sv="addcfa" title="Candidature déjà envoyée en dehors de l’appli (via un CFA, un site…)">📨 Hors appli / CFA</button><button class="btn ghost" data-sv="cv">📎 CV</button><button class="btn ghost" data-sv="upd" title="Vide le cache de l’appli installée puis recharge (vos données sont conservées)">🔄 v13</button><button class="btn ghost" data-sv="ads" title="Ajoute aux annonces les entreprises du suivi qui n’y sont pas">↔ Entreprises → annonces</button><button class="btn secondary" data-sv="adr" title="Corrige les adresses des candidatures marquées « ADRESSE INVALIDE » (les autres ne sont pas touchées)">🔎 Adresses invalides</button><button class="btn ghost" data-sv="dup" title="Fusionne les lignes du suivi qui désignent la même entreprise (la plus avancée est conservée, rien n’est perdu)">🧹 Doublons</button><button class="btn secondary" data-sv="xlsx" title="Télécharge le suivi au même format que le fichier de référence : Suivi, Stats, Légende, Mails relances, Groupes Cci">⬇ Excel</button><button class="btn ghost" data-sv="csv">⬇ CSV</button></div>
+  <label class="chk"><input type="checkbox" id="svDue" ${svFilter.due?'checked':''}> Relances dues</label><label class="chk" title="Lance « Scanner entreprises » tout seul 1 fois par jour à l’ouverture de l’appli (clé Groq requise)"><input type="checkbox" id="svAutoEnt" ${svAutoEntOn()?'checked':''}> 🔁 Scan auto entreprises</label><button class="btn primary" data-sv="add">+ Candidature</button><button class="btn ghost" data-sv="nolink" title="Met à la corbeille les lignes « À FAIRE SUR SITE » sans e-mail ni lien direct de candidature spontanée (restaurables)">🧹 Sans lien direct (${suivi.filter(svNoDirect).length})</button><button class="btn ghost" data-sv="addcfa" title="Candidature déjà envoyée en dehors de l’appli (via un CFA, un site…)">📨 Hors appli / CFA</button><button class="btn ghost" data-sv="cv">📎 CV</button><button class="btn ghost" data-sv="upd" title="Vide le cache de l’appli installée puis recharge (vos données sont conservées)">🔄 v13</button><button class="btn ghost" data-sv="ads" title="Ajoute aux annonces les entreprises du suivi qui n’y sont pas">↔ Entreprises → annonces</button><button class="btn secondary" data-sv="adr" title="Corrige les adresses des candidatures marquées « ADRESSE INVALIDE » (les autres ne sont pas touchées)">🔎 Adresses invalides</button><button class="btn ghost" data-sv="dup" title="Fusionne les lignes du suivi qui désignent la même entreprise (la plus avancée est conservée, rien n’est perdu)">🧹 Doublons</button><button class="btn secondary" data-sv="xlsx" title="Télécharge le suivi au même format que le fichier de référence : Suivi, Stats, Légende, Mails relances, Groupes Cci">⬇ Excel</button><button class="btn ghost" data-sv="csv">⬇ CSV</button></div>
   <div class="sv-count">${rows.length} / ${tot} candidature(s)</div>
   <div class="sv-scroll"><table class="sv-table"><thead><tr><th>N°</th><th>Organisme</th><th>E-mail</th><th>Statut</th><th>Envoi</th><th>Relances</th><th>Info</th><th></th></tr></thead><tbody>${rows.map(c=>`<tr data-id="${c.id}"><td>${c.n0||''}</td><td><b>${escapeHtml(c.o)}</b></td><td>${c.e?`<a href="mailto:${escapeHtml(c.e)}">${escapeHtml(c.e)}</a>`:'—'}</td>
   <td><select data-sv="st" style="--c:${SV_COL[c.s]||'#888'}">${SV_STATUTS.map(s=>`<option ${c.s===s?'selected':''}>${s}</option>`).join('')}</select></td><td>${frD(c.d)}</td><td class="sv-rel">${chip(c)||'—'}</td><td class="sv-info">${escapeHtml((c.n||'').slice(0,140))}</td><td class="sv-act">${svStage(c)===0&&(!c.e||c.s==='À FAIRE SUR SITE')?'<button data-sv="site" title="Ouvrir le site (texte copié)">🌐</button>':''}${svStage(c)===0?'<button data-sv="done" title="Marquer comme fait">✅</button>':''}${c.h&&c.h.length?'<button data-sv="undo" title="Retour en arrière — '+svUndoLbl(c.h[c.h.length-1])+'">↩️</button>':''}${svStage(c)!==null?'<button data-sv="mail" title="Envoyer / relancer">✉️</button>':''}<button data-sv="edit" title="Modifier">✏️</button><button data-sv="del" title="Supprimer">🗑️</button></td></tr>`).join('')}</tbody></table></div>`;
@@ -4383,7 +4407,51 @@ function svAddPool(){
   if(added.length){ suivi.sort((a,b)=>a.o.localeCompare(b.o,'fr',{sensitivity:'base'})); scheduleSave(); renderAll(); }
   return added;
 }
-const svSiteUrl = c => svUrl(c) || 'https://www.google.com/search?q='+encodeURIComponent(c.o+' alternance candidature spontanée');
+const svCandUrl = c => { const m = /Candidature\s*:\s*(https?:\/\/[^\s)»"']+)/.exec(c.n||''); if(m) return m[1].replace(/[?&]utm_source=chatgpt\.com/,''); if(c.w && svSpontOk(c.w)) return c.w; return svUrls(c.n).find(svSpontOk) || ''; };
+/* contrôles du scan entreprises : e-mail et lien de candidature doivent être vérifiables, pas devinés */
+const svHostOf = u => { try{ return new URL(u).hostname; }catch(e){ return ''; } };
+const svRegDom = h => { const p=String(h||'').toLowerCase().replace(/^www\./,'').split('.'); return p.length>2 && /^(co|com|org|net|gouv|asso)$/.test(p[p.length-2]) ? p.slice(-3).join('.') : p.slice(-2).join('.'); };
+const SV_ATS_RX = /(^|\.)(recruitee\.com|teamtailor\.com|welcomekit\.co|welcometothejungle\.com|workable\.com|smartrecruiters\.com|lever\.co|greenhouse\.io|flatchr\.io|jobaffinity\.fr|talent-soft\.com|taleo\.net|successfactors\.(com|eu)|ashbyhq\.com|breezy\.hr|personio\.(de|com)|labonnealternance\.apprentissage\.beta\.gouv\.fr|choisirleservicepublic\.gouv\.fr)$/i;
+const svSrcOk = (src, email, site) => { const h = svHostOf(String(src||'').trim()); if(!h || !/^https?:\/\//i.test(String(src).trim())) return false; const d = svRegDom(h); return d===svRegDom(String(email).split('@')[1]) || d===svRegDom(svHostOf(site)); };
+const svCandOk = (cand, site) => { if(!cand || !svSpontOk(cand)) return false; try{ const u = new URL(cand), h = u.hostname; if(!u.pathname.replace(/\/+$/,'') && !u.search && !u.hash && !/candidat|recrut|career|carri|emploi|jobs?|join|rejoindre|talent|postuler|offres?/i.test(h)) return false; return svRegDom(h)===svRegDom(svHostOf(site)) || SV_ATS_RX.test(h); }catch(e){ return false; } };
+let svReadDown = 0;
+async function svPageText(url){          // texte de la page via un lecteur public (CORS) ; null si indisponible
+  if(svReadDown >= 3) return null;
+  try{ const ctrl = new AbortController(), to = setTimeout(()=>ctrl.abort(), 15000); const r = await fetch('https://r.jina.ai/'+url, { signal:ctrl.signal }); clearTimeout(to);
+    if(r.status===429 || r.status>=500){ svReadDown++; return null; }
+    const text = await r.text(); svReadDown = 0; return { status:r.status, text:String(text||'').slice(0,150000) };
+  }catch(e){ svReadDown++; return null; }
+}
+async function svVerifyMail(email, src){  // true = adresse retrouvée sur la page ; false = absente / page introuvable ; null = non vérifiable
+  const pg = await svPageText(src); if(!pg) return null; if(pg.status>=400) return false;
+  const [loc, dom] = email.toLowerCase().split('@'), esc = s => s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  return new RegExp(esc(loc)+'[\\s\\S]{0,14}'+esc(dom),'i').test(pg.text);
+}
+async function svVerifyCand(url){         // true = vraie page de candidature ; false = introuvable / sans rapport ; null = non vérifiable
+  const pg = await svPageText(url); if(!pg) return null; const tx = pg.text.trim();
+  if(pg.status>=400 || (tx.length < 1500 && /\b404\b|introuvable|not found|n.existe pas/i.test(tx.slice(0,600)))) return false;
+  if(tx.length < 300) return null;
+  return /candidat|spontan|postul|rejoindre|recrut|alternan|apprenti|offre|emploi|carri[eè]re|career|job|\bcv\b/i.test(tx);
+}
+const svSiteUrl = c => {
+  const cu = svCandUrl(c); if(cu) return cu;
+  const u = svUrl(c), g = q => 'https://www.google.com/search?q='+encodeURIComponent(q);
+  if(!u) return g(c.o+' alternance candidature spontanée');
+  if(c.s==='À FAIRE SUR SITE' && !svSpontOk(u)){ try{ return g('site:'+new URL(u).hostname.replace(/^www\./,'')+' candidature spontanée OR recrutement OR carrières OR alternance'); }catch(e){} }   // pas de lien direct : recherche ciblée sur le site de l'entreprise
+  return u;
+};
+/* annonces déjà connues = visibles + SUPPRIMÉES (masquées, corbeille) : une annonce supprimée ne ressort plus dans le scan */
+const svJobKey = x => 'job:'+nrm(x.entreprise||'').replace(/[^a-z0-9]+/g,' ').trim()+'|'+coreTok(x.poste||'').sort().join(' ');
+const svDedupPool = () => [ ...allListings(), ...BASE_LISTINGS.filter(b=>hiddenIds.includes(b.id)), ...trash.filter(t=>t && t.item && !t.suivi).map(t=>t.item) ];
+/* ligne « À FAIRE SUR SITE » jamais travaillée, sans e-mail ni lien direct de candidature */
+const svNoDirect = c => c.s==='À FAIRE SUR SITE' && !c.e && !c.d && !c.d1 && !c.d2 && !c.d3 && !c.r1 && !c.r2 && !c.r3 && !c.rl && !svUrls(c.n).some(svSpontOk) && !(c.w && svSpontOk(c.w));
+function svCleanNoLink(){
+  const rows = suivi.filter(svNoDirect);
+  if(!rows.length){ alert('Aucune ligne « À FAIRE SUR SITE » sans lien direct de candidature.'); return; }
+  if(!confirm(rows.length+' ligne(s) « À FAIRE SUR SITE » sans e-mail ni lien direct de candidature spontanée (jamais envoyées) :\n• '+rows.slice(0,12).map(c=>c.o).join('\n• ')+(rows.length>12 ? '\n…' : '')+'\n\nLes mettre à la corbeille ? (restaurables avec 🗑️, et le scan ne les reproposera pas)')) return;
+  rows.forEach(c=>svTrashRow(c,true)); trash.length = Math.min(trash.length, Math.max(TRASH_CAP, 40));
+  svSave(); updateTrashBadge();
+}
 /* Candidature sur un site : sur iPhone, l'ouverture par script avec « noopener » et l'écriture asynchrone du presse-papiers sont peu fiables
    (site non ouvert dans la web-app, copie perdue quand la page passe en arrière-plan) → copie synchrone, puis lien <a target=_blank> */
 function svCopyNow(text){
@@ -4799,7 +4867,7 @@ document.addEventListener('click', e => {
   const act = t.dataset.sv;
   if(act && act.startsWith('m-')){ svMailAct(act); return; }
   if(act==='g-open'){ svMailGroup(+t.dataset.g); return; }
-  if(act==='popup'){ svPopup(true); return; } if(act==='add'){ svOpenEdit(null); return; } if(act==='addcfa'){ svOpenOutside(null); return; } if(act==='csv'){ svCsv(); return; } if(act==='xlsx'){ svXlsx(); return; } if(act==='adr'){ svAdrOpen(); return; } if(act==='dup'){ svDupReport(); return; } if(act==='cv'){ svCv(); return; }
+  if(act==='popup'){ svPopup(true); return; } if(act==='add'){ svOpenEdit(null); return; } if(act==='addcfa'){ svOpenOutside(null); return; } if(act==='nolink'){ svCleanNoLink(); return; } if(act==='csv'){ svCsv(); return; } if(act==='xlsx'){ svXlsx(); return; } if(act==='adr'){ svAdrOpen(); return; } if(act==='dup'){ svDupReport(); return; } if(act==='cv'){ svCv(); return; }
     if(act==='upd'){ (async()=>{ try{ await Promise.all((await navigator.serviceWorker.getRegistrations()).map(r=>r.unregister())); }catch(_){} try{ await Promise.all((await caches.keys()).map(k=>caches.delete(k))); }catch(_){} location.reload(); })(); return; } if(act==='ads'){ svAdsBtn(); return; }
   const row = t.closest('[data-id]'), c = row && svList().find(x=>x.id===row.dataset.id); if(!c) return; ensureSuivi();
   const k = row.dataset.k ? +row.dataset.k : svStage(c);
@@ -4837,7 +4905,7 @@ async function svBoot(){
   const sn = await safeStorageGet('sio_suivi_snooze');
   if(!(sn && sn.value===todayISO())) svPopup(false);
 }
-window.__radar = { svAutoEntScan, svAddPool, autoBackup, autoRing, scanGuard, autoMetrics, curState, openAutoBackups, getState, svUndoMany, svSyncAdStatus, svGroups, svMarkSent, svPersonal, svStage, svMailto, svMailRow, svMailAd, svMailAct, svOpenMail, svMissions, setMax:n=>{ svMax=n; }, todayISO, allListings, get base(){ return BASE_LISTINGS; }, bacAuto, isBacOk, sameJob, findDup, dedupeExisting, svDue, svNext, svRelances, svList, coreTok, empKey, lvlRank, setView, renderSuivi, svPopup, svCsv, get suivi(){ return suivi; } };
+window.__radar = { getSuivi:()=>suivi, svCandUrl, svJobKey, svDedupPool, svSiteUrl, svCleanNoLink, svNoDirect, getHidden:()=>hiddenIds, allListings, svAutoEntScan, svAddPool, autoBackup, autoRing, scanGuard, autoMetrics, curState, openAutoBackups, getState, svUndoMany, svSyncAdStatus, svGroups, svMarkSent, svPersonal, svStage, svMailto, svMailRow, svMailAd, svMailAct, svOpenMail, svMissions, setMax:n=>{ svMax=n; }, todayISO, allListings, get base(){ return BASE_LISTINGS; }, bacAuto, isBacOk, sameJob, findDup, dedupeExisting, svDue, svNext, svRelances, svList, coreTok, empKey, lvlRank, setView, renderSuivi, svPopup, svCsv, get suivi(){ return suivi; } };
 
 
   function init(){
