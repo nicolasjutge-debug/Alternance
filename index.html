@@ -692,7 +692,7 @@
 
 <div class="sv-ov" id="svPop"><div class="sv-box"><h2>🔔 Relances à faire (<span id="svPopN">0</span>)</h2><div class="sv-body" id="svPopList"></div><div class="sv-foot"><button class="btn ghost" id="svPopLater" type="button">Plus tard aujourd’hui</button><button class="btn primary" id="svPopClose" type="button">Fermer</button></div></div></div>
 <div class="sv-ov" id="svAdr"><div class="sv-box"><h2>🔎 Adresses e-mail invalides</h2><div class="sv-body"><p class="sv-line" style="font-size:12.5px;opacity:.85;margin:0 0 8px">Traite uniquement les candidatures dont le statut est « ADRESSE INVALIDE » : l’adresse est contrôlée (syntaxe et domaine), puis une adresse réellement publiée par l’organisme est recherchée sur le web et contrôlée à son tour, jusqu’à obtenir une adresse valide (4 essais par organisme, 3 passages). Une adresse corrigée passe en « À RENVOYER ». Toutes les autres candidatures (envoyées, à l’étude, à renvoyer…) ne sont ni contrôlées ni modifiées. Seule l’existence du domaine est vérifiable ici : l’existence de la boîte ne se voit qu’à l’envoi (retour « 550 ») — remettez alors la candidature en « ADRESSE INVALIDE » pour relancer la recherche.</p><div class="adr-prog" id="svAdrProg"></div><div class="adr-log" id="svAdrLog"></div></div><div class="sv-foot"><button class="btn ghost" id="svAdrClose" type="button">Fermer</button><button class="btn ghost" id="svAdrStopBtn" type="button" style="display:none">⏹ Arrêter</button><button class="btn primary" id="svAdrGo" type="button" disabled>▶ Rechercher et corriger</button></div></div></div>
-<div class="sv-ov" id="svEd"><div class="sv-box"><h2 id="svEdTitle">Candidature</h2><div class="sv-body"><label class="sv-fld">Organisme<input id="sv-o"></label><label class="sv-fld">Adresse e-mail<input id="sv-e" type="email"></label><label class="sv-fld">Statut<select id="sv-s"></select></label><label class="sv-fld">Date d’envoi<input id="sv-d" type="date"></label><label class="sv-fld">Relancer le (pop-up de rappel)<input id="sv-rl" type="date"></label><label class="sv-fld">Action / info<textarea id="sv-n" rows="3"></textarea></label></div><div class="sv-foot"><button class="btn ghost" id="svEdCancel" type="button">Annuler</button><button class="btn primary" id="svEdSave" type="button">Enregistrer</button></div></div></div>
+<div class="sv-ov" id="svEd"><div class="sv-box"><h2 id="svEdTitle">Candidature</h2><div class="sv-body"><label class="sv-fld">Organisme<input id="sv-o"></label><label class="sv-fld">Adresse e-mail<input id="sv-e" type="email"></label><label class="sv-fld" style="display:flex;align-items:center;gap:8px"><input id="sv-site" type="checkbox" style="width:auto"> Candidature faite sur le site / hors e-mail (pas de relance automatique)</label><label class="sv-fld">Statut<select id="sv-s"></select></label><label class="sv-fld">Date d’envoi<input id="sv-d" type="date"></label><label class="sv-fld">Relancer le (pop-up de rappel)<input id="sv-rl" type="date"></label><label class="sv-fld">Action / info<textarea id="sv-n" rows="3"></textarea></label></div><div class="sv-foot"><button class="btn ghost" id="svEdCancel" type="button">Annuler</button><button class="btn primary" id="svEdSave" type="button">Enregistrer</button></div></div></div>
 <div class="sv-ov" id="svMail"><div class="sv-box"><h2 id="svMailTitle">Message</h2><div class="sv-body"><div class="sv-from">De : <b>Simon JUTGÉ</b> &lt;simon.jutge@free.fr&gt;</div><label class="sv-fld">À<input id="svm-to"></label><label class="sv-fld" id="svm-bccw">Cci (copie cachée)<textarea id="svm-bcc" rows="3"></textarea></label><label class="sv-fld">Objet<input id="svm-sub"></label><label class="sv-fld">Message<textarea id="svm-body" rows="14"></textarea></label><div class="sv-note">Aperçu (lien cliquable). « Ouvrir ma messagerie » ouvre le mail tout prêt ; « Mail + lien bleu » copie le message et ouvre Mail sans texte : collez-le pour garder le lien bleu.</div><div id="svm-prev" class="sv-prev"></div><div class="sv-note" id="svm-note"></div></div><div class="sv-foot"><button class="btn ghost" data-sv="m-close" type="button">Fermer</button><button class="btn ghost" data-sv="m-copy" type="button">📋 Copier</button><button class="btn ghost" data-sv="m-eml" type="button">⬇ Brouillon .eml</button><button class="btn ghost" data-sv="m-cv" type="button">📎 CV</button><button class="btn ghost" id="svm-site" data-sv="m-site" type="button">🌐 Site</button><button class="btn secondary" id="svm-open" data-sv="m-open" type="button">✉️ Ouvrir ma messagerie</button><button class="btn ghost" data-sv="m-open2" type="button">✉️ Mail + lien bleu</button><button class="btn primary" id="svm-sent" data-sv="m-sent" type="button">✅ Marquer envoyé</button></div></div></div>
 <button id="backToTopBtn" class="back-to-top" type="button" title="Retour en haut" aria-label="Retour en haut">⬆️</button>
 
@@ -4122,8 +4122,9 @@ function dedupeExisting(){
 const dedupeReport = r => r.length ? r.length+' doublon(s) fusionné(s) (restaurables dans la corbeille) :\n'+r.map(([x,d])=>'• '+x.entreprise+' — « '+x.poste+' » ≈ « '+d.poste+' »').join('\n') : 'Aucun doublon détecté.';
 
 /* ---------- Relances ---------- */
+const svRelOn = c => /@/.test(c.e||'') && c.ch!=='site';   // relances automatiques : seulement pour les candidatures envoyées par e-mail
 function svRelances(c){
-  if(!SV_ACTIF.includes(c.s) || !c.d) return [];
+  if(!SV_ACTIF.includes(c.s) || !c.d || !svRelOn(c)) return [];
   return [1,2,3].map(k => { const r = c['r'+k]||null; return { k, due: c['d'+k] || addDays(c.d, SV_J[k-1]), done: r && r!=='x' ? r : null, skipped: r==='x' }; });
 }
 function svNext(c){                      // étape à envoyer maintenant = la plus avancée échue et non traitée
@@ -4202,14 +4203,14 @@ function svMail(c,k){ const m = k===0 ? SV_FIRST : SV_MAILS[k-1]; return { s:m.s
 function svOpenEdit(id){
   svEdAd = ''; svEditId = id; const c = id ? svList().find(x=>x.id===id) : {o:'',e:'',s:'À ENVOYER',d:'',n:''};
   $id('svEdTitle').textContent = id ? 'Modifier la candidature' : 'Nouvelle candidature';
-  $id('sv-o').value = c.o; $id('sv-e').value = c.e||''; $id('sv-d').value = c.d||''; $id('sv-rl').value = c.rl||''; $id('sv-n').value = c.n||'';
+  $id('sv-o').value = c.o; $id('sv-e').value = c.e||''; $id('sv-site').checked = c.ch==='site'; $id('sv-d').value = c.d||''; $id('sv-rl').value = c.rl||''; $id('sv-n').value = c.n||'';
   $id('sv-s').innerHTML = SV_STATUTS.map(s=>`<option ${c.s===s?'selected':''}>${s}</option>`).join('');
   $id('svEd').classList.add('open');
 }
 function svSaveEdit(){
   const o = $id('sv-o').value.trim(); if(!o){ alert('Merci de renseigner l’organisme.'); return; }
   if($id('sv-s').value==='À RELANCER' && !$id('sv-rl').value){ alert('Choisis la date de relance pour recevoir le pop-up.'); return; }
-  ensureSuivi(); const f = { o, e:$id('sv-e').value.trim(), s:$id('sv-s').value, d:$id('sv-d').value||'', n:$id('sv-n').value.trim(), rl:$id('sv-rl').value||'' };
+  ensureSuivi(); const f = { o, e:$id('sv-e').value.trim(), s:$id('sv-s').value, d:$id('sv-d').value||'', n:$id('sv-n').value.trim(), rl:$id('sv-rl').value||'', ch:$id('sv-site').checked ? 'site' : '' };
   if(svEditId){ const c = suivi.find(x=>x.id===svEditId), chg = c.s!==f.s; if(c.d!==f.d){ c.d1=c.d2=c.d3=''; c.r1=c.r2=c.r3=''; delete c.h; } else if(chg) svSnap(c,-1); Object.assign(c,f); if(chg) svSyncAdStatus(c,true); }
   else { const nc = { id:'s'+Date.now(), n0:(Math.max(0,...suivi.map(x=>x.n0||0))+1), d1:'',d2:'',d3:'',r1:'',r2:'',r3:'', ...f }; if(svEdAd) nc.ad = svEdAd; suivi.push(nc); svSyncAdStatus(nc); }
   suivi.sort((a,b)=>a.o.localeCompare(b.o,'fr',{sensitivity:'base'})); $id('svEd').classList.remove('open'); svSave(); if(svEdAd){ svEdAd = ''; renderAll(); }
@@ -4386,7 +4387,7 @@ function svOpenOutside(adId){
   const it = adId ? allListings().find(x=>x.id===adId) : null;
   svOpenEdit(null); svEdAd = it ? it.id : '';
   $id('svEdTitle').textContent = 'Candidature faite hors appli (via un CFA, un site…)';
-  $id('sv-s').value = 'ENVOYÉ — OK'; $id('sv-d').value = todayISO();
+  $id('sv-s').value = 'ENVOYÉ — OK'; $id('sv-d').value = todayISO(); $id('sv-site').checked = true;
   $id('sv-o').value = it ? (svEnt(it) || it.entreprise || it.cfa || '') : '';
   $id('sv-n').value = it ? 'Candidature faite hors application'+(it.cfa ? ' via le CFA '+it.cfa : ' (CFA / site)')+' — annonce « '+svPoste(it.poste)+' »'+(it.lien && it.lien!=='#' ? ' — '+it.lien : '') : 'Candidature faite hors application via le CFA : ';
 }
@@ -4535,7 +4536,7 @@ function svUndoMany(ids){
   if(!n) return; svSave(); renderAll(); svToast('↩️ '+(n>1 ? n+' lignes remises comme avant' : last.c.o+' : '+svUndoLbl(last.o)));
 }
 const svUndoRow = id => svUndoMany([id]);
-function svMarkSent(c,k){ svSnap(c,k); if(k===0 && c.ad) itemStates[c.ad] = { ...getState(c.ad), status:'envoyee' };                             // la date de relance « s'incrémente » à chaque envoi
+function svMarkSent(c,k){ svSnap(c,k); if(k===0) c.ch = (c.s==='À FAIRE SUR SITE' || !/@/.test(c.e||'')) ? 'site' : 'mail'; if(k===0 && c.ad) itemStates[c.ad] = { ...getState(c.ad), status:'envoyee' };                             // la date de relance « s'incrémente » à chaque envoi
   const t = todayISO();
   if(k===0){
     const old = String(c.n||'').replace(/^Envoi du \d{2}\/\d{2}\/\d{4}[^—]*(— )?/,'').slice(0,400);
@@ -4898,6 +4899,8 @@ async function svBoot(){
   const ad = await safeStorageGet('sio_suivi_ads_v1'); let nA = 0;
   if(!(ad && ad.value)){ nA = svSyncAds(); await safeStorageSet('sio_suivi_ads_v1','1'); }
   const nT = svTagCfa(); if(nA||nT) scheduleSave(); if(nA) svToast('📥 '+nA+' entreprise(s) du suivi ajoutée(s) aux annonces'); const nU = svUndoAutoAds(); if(nU) svToast('🧹 '+nU+' annonce(s) retirée(s) du suivi : elles y entreront quand Simon aura postulé');
+  const chf = await safeStorageGet('sio_ch_site_v1');   // une seule fois : lignes d'origine « À FAIRE SUR SITE » déjà envoyées = candidature faite sur le site → plus de relance automatique
+  if(!(chf && chf.value)){ try{ ensureSuivi(); let nCh = 0; SUIVI_SEED.forEach(sd => { if(sd.s!=='À FAIRE SUR SITE') return; const c = suivi.find(x=>x.id===sd.id); if(c && !c.ch && c.e && c.d && SV_ACTIF.includes(c.s)){ c.ch = 'site'; nCh++; } }); if(nCh) scheduleSave(); await safeStorageSet('sio_ch_site_v1','1'); }catch(e){} }
   const li = await safeStorageGet('sio_suivi_deja_v1'); if(!(li && li.value)){ const nL = svAddDejaEnvoyees(); await safeStorageSet('sio_suivi_deja_v1','1'); if(nL) svToast('✅ '+nL+' candidature(s) déjà envoyée(s) ajoutée(s) au suivi'); }
   const rs = await safeStorageGet('sio_ads_sent_v2'); if(!(rs && rs.value)){ let nS = 0; suivi.forEach(c => { nS += svSyncAdStatus(c); }); await safeStorageSet('sio_ads_sent_v2','1'); if(nS){ scheduleSave(); svToast('🔄 '+nS+' annonce(s) remise(s) à jour d’après le suivi'); } }
   const pg = await safeStorageGet('sio_purge_spont_v1'); if(!(pg && pg.value)){ const gone = svPurgeNoSpont(); await safeStorageSet('sio_purge_spont_v1','1'); if(gone.length){ scheduleSave(); svToast('🧹 '+gone.length+' site(s) sans candidature spontanée retiré(s) du suivi', ()=>{ ensureSuivi(); gone.forEach(g=>suivi.push(g)); suivi.sort((a,b)=>a.o.localeCompare(b.o,'fr',{sensitivity:'base'})); svSave(); }); } }
@@ -4905,7 +4908,7 @@ async function svBoot(){
   const sn = await safeStorageGet('sio_suivi_snooze');
   if(!(sn && sn.value===todayISO())) svPopup(false);
 }
-window.__radar = { getSuivi:()=>suivi, svCandUrl, svJobKey, svDedupPool, svSiteUrl, svCleanNoLink, svNoDirect, getHidden:()=>hiddenIds, allListings, svAutoEntScan, svAddPool, autoBackup, autoRing, scanGuard, autoMetrics, curState, openAutoBackups, getState, svUndoMany, svSyncAdStatus, svGroups, svMarkSent, svPersonal, svStage, svMailto, svMailRow, svMailAd, svMailAct, svOpenMail, svMissions, setMax:n=>{ svMax=n; }, todayISO, allListings, get base(){ return BASE_LISTINGS; }, bacAuto, isBacOk, sameJob, findDup, dedupeExisting, svDue, svNext, svRelances, svList, coreTok, empKey, lvlRank, setView, renderSuivi, svPopup, svCsv, get suivi(){ return suivi; } };
+window.__radar = { svDue, svRelances, svMarkSent, getSuivi:()=>suivi, svCandUrl, svJobKey, svDedupPool, svSiteUrl, svCleanNoLink, svNoDirect, getHidden:()=>hiddenIds, allListings, svAutoEntScan, svAddPool, autoBackup, autoRing, scanGuard, autoMetrics, curState, openAutoBackups, getState, svUndoMany, svSyncAdStatus, svGroups, svMarkSent, svPersonal, svStage, svMailto, svMailRow, svMailAd, svMailAct, svOpenMail, svMissions, setMax:n=>{ svMax=n; }, todayISO, allListings, get base(){ return BASE_LISTINGS; }, bacAuto, isBacOk, sameJob, findDup, dedupeExisting, svDue, svNext, svRelances, svList, coreTok, empKey, lvlRank, setView, renderSuivi, svPopup, svCsv, get suivi(){ return suivi; } };
 
 
   function init(){
