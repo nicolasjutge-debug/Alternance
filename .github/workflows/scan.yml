@@ -1,0 +1,25 @@
+name: Scans automatiques
+on:
+  schedule:
+    - cron: '0 5 * * *'     # chaque jour vers 6 h–7 h (heure de Paris)
+  workflow_dispatch:         # lancement manuel possible (onglet Actions)
+permissions:
+  contents: write
+concurrency: scans-auto
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm i --no-save playwright && npx playwright install --with-deps chromium
+      - run: node scripts/scan.mjs
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      - run: |
+          git config user.name "scan-bot"
+          git config user.email "scan-bot@users.noreply.github.com"
+          git add data/scan-state.json
+          git diff --cached --quiet || (git commit -m "Scans automatiques" && git push)
