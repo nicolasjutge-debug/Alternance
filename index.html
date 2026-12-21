@@ -458,6 +458,7 @@
       <div id="syncStatusLabel" style="font-size:12.5px;color:var(--text-dim);margin:-2px 0 8px;min-height:0;"></div>
       <div id="scanCooldownLabel" style="font-size:12.5px;color:var(--text-dim);margin:-2px 0 8px;min-height:0;"></div>
       <button class="btn ghost" id="scanAutoCancelBtn" type="button" style="display:none;margin:0 0 8px;padding:6px 12px;font-size:12.5px;">⏹️ Annuler la reprise automatique</button>
+      <div id="autoScanInfo" style="font-size:12px;opacity:.85;margin:4px 0 8px"></div>
       <div class="scan-status" id="scanStatus"></div>
       <div class="scan-links">
         <a href="https://www.aftec.fr/alternance-informatique" target="_blank" rel="noopener noreferrer">🎓 AFTEC — Informatique Rennes</a>
@@ -4448,18 +4449,22 @@ const svDedupPool = () => [ ...allListings(), ...BASE_LISTINGS.filter(b=>hiddenI
 /* ligne « À FAIRE SUR SITE » jamais travaillée, sans e-mail ni lien direct de candidature */
 const svNoDirect = c => c.s==='À FAIRE SUR SITE' && !c.e && !c.d && !c.d1 && !c.d2 && !c.d3 && !c.r1 && !c.r2 && !c.r3 && !c.rl && !svUrls(c.n).some(svSpontOk) && !(c.w && svSpontOk(c.w));
 function svMigLinks(){ ensureSuivi(); let n=0; suivi.forEach(c=>{ if(c.s==='HORS CIBLE' && /Hors cible : aucun lien direct de candidature spontanée/.test(c.n||'')){ c.s='LIEN INVALIDE'; c.n=c.n.replace('Hors cible : aucun lien direct','Lien invalide : aucun lien direct'); n++; } }); return n; }
+function svAutoInfo(t){ const e = document.getElementById('autoScanInfo'); if(e) e.textContent = t; }
 async function svFeedImport(){   // résultats des scans automatiques (GitHub Actions) : ajoutés sans doublon, sans rien écraser
   try{
     if(navigator.webdriver) return;   // le robot de scan ne se réimporte pas lui-même
     const ac = new AbortController(); setTimeout(()=>ac.abort(), 4000);
-    const r = await fetch('data/scan-state.json?t='+Date.now(), { cache:'no-store', signal:ac.signal }); if(!r.ok) return;
+    const r = await fetch('data/scan-state.json?t='+Date.now(), { cache:'no-store', signal:ac.signal }); if(!r.ok){ svAutoInfo('🤖 Scan automatique : aucun résultat sur GitHub pour l’instant (premier passage pas encore fait, ou échec : voir l’onglet Actions du dépôt).'); return; }
     const f = await r.json(), at = +f.savedAt||0, st = f.state||{}; let last = 0; try{ last = +localStorage.getItem('sio_feed_at')||0; }catch(e){}
-    if(!at || at<=last) return;
+    const quand = at ? new Date(at).toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short'}) : '';
+    if(!at || at<=last){ let t = ''; try{ t = localStorage.getItem('sio_feed_txt')||''; }catch(e){} svAutoInfo(t || (at ? '🤖 Dernier scan automatique : '+quand : '🤖 Scan automatique : fichier vide')); return; }
     ensureSuivi(); let nA=0, nO=0, nS=0; const known = new Set([...allListings(), ...customCfa, ...customEmployeurs].map(x=>x.id));
     (st.customListings||[]).forEach(it => { if(!it || !it.id || known.has(it.id) || hiddenIds.includes(svJobKey(it)) || findDup(it, svDedupPool())) return; customListings.push(it); known.add(it.id); nA++; });
     [['customCfa',customCfa],['customEmployeurs',customEmployeurs]].forEach(([k,dst]) => (st[k]||[]).forEach(x => { if(!x || !x.id || known.has(x.id)) return; dst.push(x); known.add(x.id); nO++; }));
     (st.suivi||[]).forEach(c => { if(!c || !(c.veille||c.vp) || suivi.some(x=>x.id===c.id) || svExcluded(c.o) || svFindDup(c.o, c.w||'', c.e||'')) return; suivi.push(c); nS++; });
     try{ localStorage.setItem('sio_feed_at', String(at)); }catch(e){}
+    const txt = '🤖 Dernier scan automatique : '+quand+' — '+nA+' annonce(s), '+nS+' entreprise(s)'+(nO ? ', '+nO+' autre(s)' : '')+' ajoutée(s)';
+    try{ localStorage.setItem('sio_feed_txt', txt); }catch(e){} svAutoInfo(txt);
     if(nA||nO||nS){ suivi.sort((a,b)=>a.o.localeCompare(b.o,'fr',{sensitivity:'base'})); scheduleSave(); svToast('🤖 Scans automatiques : '+nA+' annonce(s), '+nS+' entreprise(s)'+(nO ? ', '+nO+' autre(s)' : '')+' ajoutée(s)'); }
   }catch(e){}
 }
