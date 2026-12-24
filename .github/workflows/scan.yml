@@ -1,7 +1,7 @@
 name: Scans automatiques
 on:
   schedule:
-    - cron: '23 4 * * *'    # chaque jour vers 5 h 23-6 h 23 (heure de Paris) ; pas à l'heure pile, où GitHub est très chargé
+    - cron: '17 21 * * *'    # la veille au soir (22 h 17 l'hiver, 23 h 17 l'été) : prêt le matin même si GitHub a des heures de retard
   workflow_dispatch:         # lancement manuel possible (onglet Actions)
 permissions:
   contents: write
