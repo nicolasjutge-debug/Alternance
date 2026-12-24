@@ -926,15 +926,17 @@
     { v:'contacter', l:'À contacter', cls:'st-contacter' },
     { v:'envoyee', l:'Candidature envoyée', cls:'st-envoyee' },
     { v:'invalide', l:'Adresse invalide', cls:'st-invalide' },
+    { v:'lien', l:'Lien invalide', cls:'st-invalide' },
     { v:'relance', l:'Relance à faire', cls:'st-relance' },
     { v:'entretien', l:'Entretien', cls:'st-entretien' },
     { v:'positive', l:'Réponse positive', cls:'st-positive' },
     { v:'negative', l:'Réponse négative', cls:'st-negative' },
-    { v:'archivee', l:'Archivée / pourvue', cls:'st-archivee' }
+    { v:'archivee', l:'Archivée / pourvue', cls:'st-archivee' },
+    { v:'horscible', l:'Hors cible', cls:'st-archivee' }
   ];
   const STATUS_MAP = Object.fromEntries(STATUS.map(s=>[s.v,s]));
   const SENT_ST = ['envoyee','relance','entretien','positive','negative'];   // candidature déjà envoyée : suivie dans l'onglet Suivi, plus dans la liste à traiter
-  const OUT_ST = SENT_ST.concat('invalide');   // « adresse invalide » : sortie de la liste du scan, suivie dans l'onglet Suivi (ligne ADRESSE INVALIDE)
+  const OUT_ST = SENT_ST.concat('invalide','lien','horscible');   // « adresse invalide » : sortie de la liste du scan, suivie dans l'onglet Suivi (ligne ADRESSE INVALIDE)
   function sentBtn(){ const b = document.getElementById('showSentBtn'), cb = document.getElementById('hideSent'); if(!b || !cb) return; const n = allListings().filter(i=>OUT_ST.includes(getState(i.id).status)).length; b.textContent = (cb.checked ? '📤 Voir envoyées / invalides' : '📤 Masquer envoyées / invalides')+' ('+n+')'; }
 
   const STORAGE_KEY = 'sio_sisr_rennes_state';
@@ -946,6 +948,8 @@
   let hiddenIds = [];        // Annonces (de base ou custom) supprimées manuellement par l'utilisateur
   let trash = [];             // Corbeille : { item, deletedAt, wasBase, wasEditedBase } — restaurable, cap 30
   let lastScanDate = null;
+  const svMemo = new Map();    // mémoire des comparaisons de noms d’employeurs
+  let svValid = new Map();   // id d’annonce → résultat du suivi qui la valide
   let suivi = null;       // Suivi des candidatures (tableau de bord + relances)
   let saveTimer = null;
   let cloudPushTimer = null;
@@ -1751,6 +1755,7 @@ function allListings(){
   }
 
   function renderGrid(){
+    try{ if(svValiderAnnonces()){ scheduleSave(); renderStats(); } }catch(e){ console.error(e); }
     const grid = document.getElementById('grid'); sentBtn();
     const all = allListings();
     const items = sortItems(all.filter(matchesFilters));
@@ -1778,6 +1783,7 @@ function allListings(){
         <div class="card-top">
           <div class="badges">
             ${isNew ? `<span class="badge new-badge">🆕 NOUVEAU</span>` : ''}
+          ${item.robot ? `<span class="badge">🤖 ROBOT</span>` : item.scanMode ? `<span class="badge">✋ SCAN MANUEL</span>` : ''}
             ${isWide ? `<span class="badge wide-badge">🌐 ÉLARGI</span>` : ''}
             ${niveauCible ? `<span class="badge niveau-badge">${escapeHtml(niveauCible)}</span>` : ''}
             ${item.ref ? `<span class="badge">${escapeHtml(item.ref)}</span>` : ''}
@@ -1814,6 +1820,7 @@ function allListings(){
           <button class="btn ghost delete-btn" data-id="${escapeHtml(item.id)}" style="font-size:12.5px;padding:6px 10px;">🗑️ Supprimer</button>
         </div>
         <div class="track">
+          ${svValid.has(item.id) ? `<div style="font-size:12.5px;color:var(--text-dim);margin-bottom:6px;"><b>${escapeHtml(svValid.get(item.id))}</b></div>` : ''}
           <div class="track-row">
             <label>Statut</label>
             <select class="status-select">
@@ -2716,7 +2723,7 @@ function allListings(){
   /* Scan automatique des entreprises : 1 fois par jour, à l'ouverture de l'appli (ou au retour dessus) — conditions strictes, silencieux en cas de souci */
   async function svAutoEntScan(why){
     try{
-      if(!svAutoEntOn() || document.visibilityState==='hidden' || navigator.onLine===false) return;
+      if(navigator.webdriver || !svAutoEntOn() || document.visibilityState==='hidden' || navigator.onLine===false) return;
       const today = todayISO(), ls = localStorage;
       if(ls.getItem('sio_scan_ent_auto_last')===today) return;                                          // déjà fait aujourd'hui
       if(Date.now() - (parseInt(ls.getItem('sio_scan_ent_auto_try'),10)||0) < 30*60000) return;         // un essai toutes les 30 min au plus
@@ -4335,8 +4342,8 @@ function svSyncAds(){
 function svAdsBtn(){ const n = svSyncAds(), t = svTagCfa(); renderAll(); svToast(n||t ? '✅ '+n+' entreprise(s) ajoutée(s) aux annonces'+(t ? ' · '+t+' école(s) étiquetée(s) CFA' : '') : 'Toutes les entreprises du suivi sont déjà dans les annonces.'); }
 /* Statut du suivi → statut des annonces de l'entreprise (lien direct, annonce miroir « suivi-… » ou même employeur) : une candidature envoyée
    quitte la liste des annonces à traiter (« envoyées »). On ne fait que progresser (jamais de rétrogradation, jamais sur une annonce archivée). */
-const SV_AD_ST = { 'À ENVOYER':'contacter', 'À RENVOYER':'contacter', 'À FAIRE SUR SITE':'contacter', 'ENVOYÉ — OK':'envoyee', 'SITE ENVOYÉ':'envoyee', 'À L’ÉTUDE':'envoyee', 'À RELANCER':'envoyee', 'ADRESSE INVALIDE':'invalide', 'ENTRETIEN':'entretien', 'ACCEPTÉ':'positive', 'REFUS':'negative' };   // EN VEILLE : l'annonce reste « À repérer / veille »
-const AD_RANK = { 'repérer':0, 'contacter':1, 'invalide':1, 'envoyee':2, 'relance':3, 'entretien':4, 'positive':5, 'negative':6 };   // « adresse invalide » = à retraiter : remplaçable par tout nouveau statut
+const SV_AD_ST = { 'À ENVOYER':'contacter', 'À RENVOYER':'contacter', 'À FAIRE SUR SITE':'contacter', 'ENVOYÉ — OK':'envoyee', 'SITE ENVOYÉ':'envoyee', 'À L’ÉTUDE':'envoyee', 'À RELANCER':'relance', 'LIEN INVALIDE':'lien', 'HORS CIBLE':'horscible', 'ADRESSE INVALIDE':'invalide', 'ENTRETIEN':'entretien', 'ACCEPTÉ':'positive', 'REFUS':'negative' };   // EN VEILLE : l'annonce reste « À repérer / veille »
+const AD_RANK = { 'repérer':0, lien:1, horscible:1, 'contacter':1, 'invalide':1, 'envoyee':2, 'relance':3, 'entretien':4, 'positive':5, 'negative':6 };   // « adresse invalide » = à retraiter : remplaçable par tout nouveau statut
 function svAdsOf(c){
   const k = empKey(c.o);
   return allListings().filter(a => a.id===c.ad || a.id==='suivi-'+c.id || (k && !ANON_RX.test(nrm(a.entreprise)) && (()=>{ const x = empKey(a.entreprise); return x && (x===k || (x.length>=5 && k.length>=5 && (x.includes(k) || k.includes(x)))); })()));
@@ -4346,10 +4353,49 @@ function svSyncAdStatus(c, rec){
   svAdsOf(c).forEach(a => {
     const cur = getState(a.id), r = AD_RANK[cur.status];
     if(cur.status===to || cur.status==='archivee' || r===undefined) return;
+    if((to==='lien' || to==='horscible') && a.id!==c.ad && a.id!=='suivi-'+c.id) return;   // propre à cette annonce, pas à tout l’employeur
     if(to==='invalide' ? r>3 : (cur.status!=='invalide' && r >= AD_RANK[to])) return;      // « adresse invalide » peut suivre un envoi ; sinon on ne fait que progresser
     itemStates[a.id] = { ...cur, status:to, h:[cur.status, ...(cur.h||[])].slice(0,3) };
     if(sn) (sn.al = sn.al || []).push([a.id, cur.status]);          // pour que « ↩️ » du suivi remette aussi ces annonces comme avant
     n++;
+  });
+  return n;
+}
+/* Rapprochement annonces ↔ suivi à chaque affichage, classiques et CFA : ligne liée, sinon même employeur, sinon même CFA
+(le statut du CFA ne s’applique que si l’employeur n’est pas nommé). Un statut posé à la main n’est jamais rétrogradé. */
+function svValiderAnnonces(){
+  if(!stateLoaded || !Array.isArray(suivi)) return 0;
+  const direct = new Map(), lines = [], cache = new Map();
+  const add = (id,c) => { if(!direct.has(id)) direct.set(id,[]); direct.get(id).push(c); };
+  suivi.forEach(c => { if(!c || !c.o) return; if(c.ad) add(c.ad,c); add('suivi-'+c.id,c); lines.push([empKey(c.o),c]); });
+  const near = (x,k) => x===k || (x.length>=5 && k.length>=5 && (x.includes(k) || k.includes(x)));
+  const anon = name => !name || ANON_RX.test(nrm(name));
+  const deja = name => {      // lignes du suivi du même employeur (« CGI – Rennes » = « CGI »)
+    if(anon(name)) return [];
+    let m = cache.get(name); if(m) return m;
+    const x = empKey(name);
+    m = lines.filter(([k,c]) => { if(!x || !k) return false; if(near(x,k)) return true;
+      const p = c.o+'|'+name; let r = svMemo.get(p); if(r===undefined) svMemo.set(p, r = svSameOrg(c.o,name,true)); return r; }).map(l => l[1]);
+    cache.set(name, m); return m;
+  };
+  const PRIO = ['horscible','lien','contacter','invalide','envoyee','relance','entretien','positive','negative'];
+  const best = l => l.reduce((p,q) => !p || PRIO.indexOf(SV_AD_ST[q.s]) > PRIO.indexOf(SV_AD_ST[p.s]) ? q : p, null);
+  let n = 0; svValid = new Map();
+  allListings().forEach(a => {
+    const cur = getState(a.id), mine = cur.sv===cur.status, own = direct.get(a.id) || [];
+    let m = own.some(l => SV_AD_ST[l.s]) ? own : own.concat(deja(a.entreprise)), cfa = false;
+    if(!m.length && a.cfa && a.cfa!==a.entreprise){ m = deja(a.cfa); cfa = m.length>0; }
+    const c = cfa && !anon(a.entreprise) ? null : best(m.filter(l => SV_AD_ST[l.s] && (own.includes(l) || (SV_AD_ST[l.s]!=='lien' && SV_AD_ST[l.s]!=='horscible'))));
+    const info = c || best(m);
+    if(info) svValid.set(a.id, (cfa ? '🎓 CFA dans le suivi : ' : '📌 Employeur dans le suivi : ') + info.s + (info.d ? ' · envoi du '+frD(info.d) : ''));
+    if(cur.status==='archivee') return;
+    if(!c){ if(mine && cur.status!=='repérer'){ itemStates[a.id] = { ...cur, status:'repérer', sv:'repérer' }; n++; } return; }
+    const to = SV_AD_ST[c.s], r = AD_RANK[cur.status];
+    if(cur.status!==to){
+      const ko = to==='invalide' || to==='lien' || to==='horscible';
+      if(!mine && (ko ? r>3 : (cur.status!=='invalide' && r>=AD_RANK[to]))) return;
+      itemStates[a.id] = { ...cur, status:to, sv:to, h:[cur.status, ...(cur.h||[])].slice(0,3) }; n++;
+    } else if(!mine) itemStates[a.id] = { ...cur, sv:to };
   });
   return n;
 }
@@ -4454,11 +4500,19 @@ async function svFeedImport(){   // résultats des scans automatiques (GitHub Ac
     const ac = new AbortController(); setTimeout(()=>ac.abort(), 4000);
     const r = await fetch('data/scan-state.json?t='+Date.now(), { cache:'no-store', signal:ac.signal }); if(!r.ok) return;
     const f = await r.json(), at = +f.savedAt||0, st = f.state||{}; let last = 0; try{ last = +localStorage.getItem('sio_feed_at')||0; }catch(e){}
+    const rid = new Set((st.customListings||[]).filter(x => x && !x._editedBase && !String(x.id).startsWith('suivi-')).map(x => x.id));
+    let nR=0; customListings.forEach(x => { if(!x.robot && rid.has(x.id)){ x.robot = true; nR++; } }); if(nR) scheduleSave();   // annonces déjà importées
     if(!at || at<=last) return;
     ensureSuivi(); let nA=0, nO=0, nS=0; const known = new Set([...allListings(), ...customCfa, ...customEmployeurs].map(x=>x.id));
-    (st.customListings||[]).forEach(it => { if(!it || !it.id || known.has(it.id) || hiddenIds.includes(svJobKey(it)) || findDup(it, svDedupPool())) return; customListings.push(it); known.add(it.id); nA++; });
+    (st.customListings||[]).forEach(it => { if(!it || !it.id || known.has(it.id) || hiddenIds.includes(svJobKey(it)) || findDup(it, svDedupPool())) return; customListings.push({ ...it, robot:true }); known.add(it.id); nA++; });
     [['customCfa',customCfa],['customEmployeurs',customEmployeurs]].forEach(([k,dst]) => (st[k]||[]).forEach(x => { if(!x || !x.id || known.has(x.id)) return; dst.push(x); known.add(x.id); nO++; }));
     (st.suivi||[]).forEach(c => { if(!c || !(c.veille||c.vp) || suivi.some(x=>x.id===c.id) || svExcluded(c.o) || svFindDup(c.o, c.w||'', c.e||'')) return; suivi.push(c); nS++; });
+    let nV=0; const mine = new Map(allListings().map(x=>[x.id,x]));      // vérifications du robot sur les annonces déjà connues
+    (st.customListings||[]).forEach(it => { const m = it && mine.get(it.id); if(!m || !it._checkedAt || it._checkedAt <= (m._checkedAt||0)) return;
+      const p = { lienConsultable: it.lienConsultable !== false, _checkedAt: it._checkedAt };
+      if(it.email && !m.email) p.email = it.email; if(it.telephone && !m.telephone) p.telephone = it.telephone;
+      applyVerificationResult(it.id, p); nV++; });
+    if(nV) scheduleSave();
     try{ localStorage.setItem('sio_feed_at', String(at)); }catch(e){}
     if(nA||nO||nS){ suivi.sort((a,b)=>a.o.localeCompare(b.o,'fr',{sensitivity:'base'})); scheduleSave(); svToast('🤖 Scans automatiques : '+nA+' annonce(s), '+nS+' entreprise(s)'+(nO ? ', '+nO+' autre(s)' : '')+' ajoutée(s)'); }
   }catch(e){}
