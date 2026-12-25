@@ -38,7 +38,7 @@ async function save() {   // enregistre l'état après chaque scan : rien n'est 
   return true;
 }
 let saved = false;
-for (const [id, minutes] of [['scanNowBtn', 20], ['scanWideBtn', 20], ['scanEmployersBtn', 20], ['verifyBtn', 10]]) {
+for (const [id, minutes] of [['scanNowBtn', 20], ['scanEmployersBtn', 20], ['scanWideBtn', 20], ['verifyBtn', 10]]) {
   try { await run(id, minutes); } catch (e) { console.log(id, 'erreur :', e.message); }
   saved = (await save()) || saved;
 }
