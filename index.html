@@ -459,6 +459,7 @@
       <div id="scanCooldownLabel" style="font-size:12.5px;color:var(--text-dim);margin:-2px 0 8px;min-height:0;"></div>
       <button class="btn ghost" id="scanAutoCancelBtn" type="button" style="display:none;margin:0 0 8px;padding:6px 12px;font-size:12.5px;">⏹️ Annuler la reprise automatique</button>
       <div class="scan-status" id="scanStatus"></div>
+      <div class="scan-status" id="robotInfo"></div>
       <div class="scan-links">
         <a href="https://www.aftec.fr/alternance-informatique" target="_blank" rel="noopener noreferrer">🎓 AFTEC — Informatique Rennes</a>
         <a href="https://www.mydigitalschool.com/alternance-informatique" target="_blank" rel="noopener noreferrer">🎓 MyDigitalSchool — Informatique</a>
@@ -506,7 +507,7 @@
     <select id="sourceFilter">
       <option value="all">Toutes les sources</option>
       <option value="cfa">🎓 Via CFA</option>
-      <option value="adm">✅ Écoles admises (ENI · Ynov · AFTEC · ESGI)</option><option value="othercfa">🏫 Autres CFA / écoles</option><option value="direct">🏢 Hors CFA (direct)</option>
+      <option value="adm">✅ Écoles admises (ENI · Ynov · AFTEC · ESGI)</option><option value="robot">🤖 Trouvées par le robot</option><option value="othercfa">🏫 Autres CFA / écoles</option><option value="direct">🏢 Hors CFA (direct)</option>
     </select>
     <select id="consultableFilter">
       <option value="all">Lien : tous</option>
@@ -1203,7 +1204,13 @@
         signal: AbortSignal.timeout(8000)
       });
       if(!r.ok){ const message = await jsonbinErrorMessage(r); return { ok:false, status:r.status, message }; }
-      const wire = await r.json();
+      let wire = await r.json();
+      if(wire && wire.parts){       // dossier découpé sur plusieurs bins
+        const rest = await Promise.all(wire.parts.map(async id => { const q = await fetch(`${JSONBIN}/${id}/latest`, { headers:{ 'X-Master-Key': syncCfg.apiKey, 'X-Bin-Meta':'false' }, signal: AbortSignal.timeout(12000) }); if(!q.ok) throw new Error('morceau'); return q.json(); }));
+        if(rest.some(x => x.t !== wire.t)) return { ok:true, data:{ itemStates:{}, customListings:[], customCfa:[], customEmployeurs:[], hiddenIds:[], trash:[], suivi:null, lastScanDate:null, lastModified:0 } };   // envoi interrompu : cet appareil renverra son dossier
+        syncCfg.parts = wire.parts; syncCfg.spare = (syncCfg.spare||[]).filter(id => !wire.parts.includes(id)); saveSyncCfg(syncCfg);
+        wire = JSON.parse(wire.p + rest.map(x => x.p).join(''));
+      }
       return { ok:true, data: await decompressPayload(wire) };
     }catch(e){ return { ok:false, status:0, message:null }; }
   }
@@ -1214,20 +1221,32 @@
     return !!message && /cannot update a record over|over\s*100\s*k[ob]/i.test(message);
   }
 
-  async function pushPayloadToJsonBin(binId, apiKey, payload){
-    const wire = await compressPayload(payload);
-    const r = await fetch(`${JSONBIN}/${binId}`, {
-      method:'PUT', signal: AbortSignal.timeout(8000),
-      // X-Bin-Versioning:false est OBLIGATOIRE ici : sans lui, JSONBin tente de créer une nouvelle
-      // version à chaque mise à jour — fonctionnalité indisponible sur le plan gratuit (403 "Versioning
-      // is not available for the Free users"). On ne s'en sert pas pour la synchro normale, donc on la
-      // désactive explicitement plutôt que de subir l'échec.
-      headers:{ 'Content-Type':'application/json', 'X-Master-Key': apiKey, 'X-Bin-Versioning': 'false' },
-      body: JSON.stringify(wire)
-    });
-    if(r.ok) return { ok:true, status:r.status };
-    const message = await jsonbinErrorMessage(r);
-    return { ok:false, status:r.status, message };
+  /* Au-delà de la limite d’un bin (100 Ko), le dossier est découpé sur plusieurs bins, listés par le bin principal.
+     Les morceaux vont dans un jeu de réserve : un envoi interrompu laisse l’ancien dossier intact. */
+  let pushChain = Promise.resolve();     // un seul envoi à la fois
+  function pushPayloadToJsonBin(binId, apiKey, payload){
+    return (pushChain = pushChain.catch(()=>{}).then(() => pushParts(binId, apiKey, payload)));
+  }
+  async function pushParts(binId, apiKey, payload){
+    const text = JSON.stringify(await compressPayload(payload));
+    const send = (id, body, i) => fetch(id ? `${JSONBIN}/${id}` : JSONBIN, { method: id ? 'PUT' : 'POST', signal: AbortSignal.timeout(12000), body,
+      headers:{ 'Content-Type':'application/json', 'X-Master-Key': apiKey, 'X-Bin-Versioning':'false', ...(id ? {} : { 'X-Bin-Name':'radar-alternance-'+i }) } });
+    const fail = async r => ({ ok:false, status:r.status, message: await jsonbinErrorMessage(r) });
+    let body = text, used = null;
+    if(new Blob([text]).size > 95000){
+      const PART = text.startsWith('{"_gz"') ? 90000 : 45000, t = Date.now(), n = Math.ceil(text.length / PART) - 1, ids = [...(syncCfg.spare||[])];
+      for(let i=0; i<n; i++){
+        const r = await send(ids[i], JSON.stringify({ t, p: text.slice((i+1)*PART, (i+2)*PART) }), i+2);
+        if(!r.ok) return fail(r);
+        if(!ids[i]){ ids[i] = (await r.json()).metadata.id; syncCfg.spare = ids; await saveSyncCfg(syncCfg); }
+      }
+      used = ids.slice(0, n);
+      body = JSON.stringify({ t, parts: used, p: text.slice(0, PART) });
+    }
+    const r = await send(binId, body, 1);
+    if(!r.ok) return fail(r);
+    if(used){ syncCfg.spare = syncCfg.parts || []; syncCfg.parts = used; await saveSyncCfg(syncCfg); }
+    return { ok:true, status:r.status };
   }
 
   async function cloudPush(){
@@ -1718,6 +1737,7 @@ function allListings(){
     if(cycle!=='all' && item.cycle!==cycle) return false;
     if(source==='cfa' && !item.cfa) return false;
     if(source==='direct' && item.cfa) return false;
+    if(source==='robot' && !item.robot) return false;
     if(source==='adm' && !isEcoleOk(item)) return false;
     if(source==='othercfa' && (!item.cfa || isEcoleOk(item))) return false;
     if(consultable==='consultable' && item.lienConsultable===false) return false;
@@ -4500,8 +4520,10 @@ async function svFeedImport(){   // résultats des scans automatiques (GitHub Ac
     const ac = new AbortController(); setTimeout(()=>ac.abort(), 4000);
     const r = await fetch('data/scan-state.json?t='+Date.now(), { cache:'no-store', signal:ac.signal }); if(!r.ok) return;
     const f = await r.json(), at = +f.savedAt||0, st = f.state||{}; let last = 0; try{ last = +localStorage.getItem('sio_feed_at')||0; }catch(e){}
+    const info = () => { const el = document.getElementById('robotInfo'); if(el && at) el.textContent = '🤖 Dernier scan automatique : ' + new Date(at).toLocaleString('fr-FR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) + ' · ' + allListings().filter(x=>x.robot).length + ' annonce(s) du robot dans la liste'; };
     const rid = new Set((st.customListings||[]).filter(x => x && !x._editedBase && !String(x.id).startsWith('suivi-')).map(x => x.id));
     let nR=0; customListings.forEach(x => { if(!x.robot && rid.has(x.id)){ x.robot = true; nR++; } }); if(nR) scheduleSave();   // annonces déjà importées
+    info();
     if(!at || at<=last) return;
     ensureSuivi(); let nA=0, nO=0, nS=0; const known = new Set([...allListings(), ...customCfa, ...customEmployeurs].map(x=>x.id));
     (st.customListings||[]).forEach(it => { if(!it || !it.id || known.has(it.id) || hiddenIds.includes(svJobKey(it)) || findDup(it, svDedupPool())) return; customListings.push({ ...it, robot:true }); known.add(it.id); nA++; });
@@ -4513,6 +4535,7 @@ async function svFeedImport(){   // résultats des scans automatiques (GitHub Ac
       if(it.email && !m.email) p.email = it.email; if(it.telephone && !m.telephone) p.telephone = it.telephone;
       applyVerificationResult(it.id, p); nV++; });
     if(nV) scheduleSave();
+    info();
     try{ localStorage.setItem('sio_feed_at', String(at)); }catch(e){}
     if(nA||nO||nS){ suivi.sort((a,b)=>a.o.localeCompare(b.o,'fr',{sensitivity:'base'})); scheduleSave(); svToast('🤖 Scans automatiques : '+nA+' annonce(s), '+nS+' entreprise(s)'+(nO ? ', '+nO+' autre(s)' : '')+' ajoutée(s)'); }
   }catch(e){}
