@@ -948,6 +948,10 @@
   let customEmployeurs = []; // Employeurs hors CFA ajoutés via scan élargi
   let hiddenIds = [];        // Annonces (de base ou custom) supprimées manuellement par l'utilisateur
   let trash = [];             // Corbeille : { item, deletedAt, wasBase, wasEditedBase } — restaurable, cap 30
+  let trashGone = {};          // purges : '*' = dernier vidage · id = purge ou restauration · 'd:'+id = suppression purgée
+  const trashLive = (list, g) => (Array.isArray(list)?list:[]).filter(t => { const cut = Math.max((g&&g['*'])||0, (g&&t&&t.item&&g[t.item.id])||0); return !(cut && (t.deletedAt||0) <= cut); });
+  const trashBury = (e, purge) => { const id = e && e.item && e.item.id; if(!id) return; trashGone[id] = Date.now(); if(purge) trashGone['d:'+id] = e.deletedAt || Date.now(); };
+  const trashGoneMax = (a, b) => { const m = {...(a||{})}; Object.entries(b||{}).forEach(([k,v]) => { if(!(m[k] >= v)) m[k] = v; }); return m; };
   let lastScanDate = null;
   const svMemo = new Map();    // mémoire des comparaisons de noms d’employeurs
   let svValid = new Map();   // id d’annonce → résultat du suivi qui la valide
@@ -1031,7 +1035,7 @@
   }
   /* ============ SAUVEGARDES AUTOMATIQUES : anneau de copies compressées + garde-fou anti-perte ============ */
   const AUTO_KEY = STORAGE_KEY + '_auto', AUTO_MAX = 6;
-  const curState = () => ({ itemStates, customListings, customCfa, customEmployeurs, suivi, hiddenIds, trash, lastScanDate, lastModified: Date.now() });
+  const curState = () => ({ itemStates, customListings, customCfa, customEmployeurs, suivi, hiddenIds, trash, trashGone, lastScanDate, lastModified: Date.now() });
   const autoMetrics = o => ({
     ann: (o.customListings||[]).filter(x => x && !/^suivi-/.test(x.id||'')).length,
     st:  Object.keys(o.itemStates||{}).filter(k => !/^suivi-/.test(k)).length,
@@ -1087,7 +1091,7 @@
       if(!confirm('Remplacer le dossier actuel par la copie du '+abDate(en.t)+' ?\n\nUne copie du dossier actuel est faite juste avant.')) return;
       await autoBackup('avant remplacement', null, true);
       itemStates = data.itemStates || {}; customListings = data.customListings || []; customCfa = data.customCfa || []; customEmployeurs = data.customEmployeurs || [];
-      if(Array.isArray(data.suivi)) suivi = data.suivi; hiddenIds = data.hiddenIds || []; trash = data.trash || []; lastScanDate = data.lastScanDate || null;
+      if(Array.isArray(data.suivi)) suivi = data.suivi; hiddenIds = data.hiddenIds || []; trash = data.trash || []; trashGone = data.trashGone || {}; lastScanDate = data.lastScanDate || null;
       await persistState(); renderAll(); updateScanHead(); updateTrashBadge(); ov.classList.remove('open'); alert('✅ Copie du '+abDate(en.t)+' restaurée.');
     }
   }
@@ -1253,7 +1257,7 @@
     if(!syncCfg || !syncCfg.apiKey || !syncCfg.binId){ return false; }
     if(!cloudReady) return false;      // jamais d'envoi avant la lecture du cloud : un appareil vide ne doit pas écraser le dossier
     setSyncStatus('loading', 'Synchronisation en cours…');
-    const base = { itemStates, customListings, customCfa, customEmployeurs, suivi, hiddenIds, lastScanDate, lastModified: Date.now(), ...(groqSyncOn ? { groqAt: groqKeyAt, ...(groqApiKey ? { groqKey: groqApiKey } : {}) } : {}) };
+    const base = { itemStates, customListings, customCfa, customEmployeurs, suivi, hiddenIds, trashGone, lastScanDate, lastModified: Date.now(), ...(groqSyncOn ? { groqAt: groqKeyAt, ...(groqApiKey ? { groqKey: groqApiKey } : {}) } : {}) };
     try{
       // Tentative 1 : tout, corbeille comprise.
       let res = await pushPayloadToJsonBin(syncCfg.binId, syncCfg.apiKey, { ...base, trash });
@@ -1303,7 +1307,8 @@
      (annonces, statuts, suivi, CFA, employeurs, corbeille). Une suppression faite après la dernière modif de « oth » est respectée. */
   function unionState(win, oth, othModified){
     const A = x => Array.isArray(x) ? x : [], key = x => x && (x.id || x.nom), tid = t => t && t.item && t.item.id;
-    const gone = new Set(A(win.trash).filter(t => tid(t) && (t.deletedAt||0) > othModified).map(tid));
+    const gone = new Set([...A(win.trash).filter(t => tid(t) && (t.deletedAt||0) > othModified).map(tid), ...Object.entries(win.trashGone||{}).filter(([k,v]) => k.startsWith('d:') && v > othModified).map(([k]) => k.slice(2))]);
+    const P = trashGoneMax(win.trashGone, oth.trashGone);
     let extra = 0;
     const uni = (w, o) => { const ks = new Set(A(w).map(key)); const add = A(o).filter(x => key(x) && !ks.has(key(x)) && !gone.has(key(x))); extra += add.length; return [...A(w), ...add]; };
     const st = { ...(win.itemStates||{}) };
@@ -1320,12 +1325,13 @@
       if(!Array.isArray(sv)){ sv = oth.suivi; extra++; }
       else {
         const prog = c => (c.h ? c.h.length*10 : 0) + [c.d,c.r1,c.r2,c.r3].filter(v => v && v!=='x').length + (c.s && c.s!=='À ENVOYER' ? 1 : 0), by = new Map(sv.map(c => [c.id,c]));
-        sv = [...sv]; oth.suivi.forEach(c => { if(!c || !c.id) return; const m = by.get(c.id); if(!m){ sv.push(c); extra++; } else if(prog(c) > prog(m)){ sv[sv.indexOf(m)] = c; extra++; } });
+        sv = [...sv]; oth.suivi.forEach(c => { if(!c || !c.id || gone.has(c.id)) return; const m = by.get(c.id); if(!m){ sv.push(c); extra++; } else if(prog(c) > prog(m)){ sv[sv.indexOf(m)] = c; extra++; } });
       }
     }
     const tIds = new Set(A(win.trash).map(tid));
+    if(Object.keys(P).some(k => P[k] > ((win.trashGone||{})[k]||0))) extra++;   // purge inconnue de l'autre côté : à renvoyer
     return { extra, state:{ itemStates:st, customListings:uni(win.customListings, oth.customListings), customCfa:uni(win.customCfa, oth.customCfa), customEmployeurs:uni(win.customEmployeurs, oth.customEmployeurs), suivi:sv,
-      hiddenIds:[...new Set([...A(win.hiddenIds), ...A(oth.hiddenIds)])], trash:[...A(win.trash), ...A(oth.trash).filter(t => tid(t) && !tIds.has(tid(t)))].slice(0, TRASH_CAP*2), lastScanDate: win.lastScanDate || oth.lastScanDate || null } };
+      hiddenIds:[...new Set([...A(win.hiddenIds), ...A(oth.hiddenIds)])], trash:trashLive([...A(win.trash), ...A(oth.trash).filter(t => tid(t) && !tIds.has(tid(t)))], P).slice(0, TRASH_CAP*2), trashGone:P, lastScanDate: win.lastScanDate || oth.lastScanDate || null } };
   }
   async function syncFromCloudInner(){
     if(!syncCfg || !syncCfg.apiKey || !syncCfg.binId) return;
@@ -1346,13 +1352,13 @@
     try{ if(groqSyncOn){ const cAt = +cloud.groqAt || 0, cKey = (typeof cloud.groqKey==='string' && /^gsk_/.test(cloud.groqKey)) ? cloud.groqKey : '';
       if(cKey && cKey!==groqApiKey && (cAt > groqKeyAt || (!groqApiKey && !groqKeyAt))) await saveGroqKey(cKey, cAt || 1);
       else if(!cKey && cAt > groqKeyAt && groqApiKey) await saveGroqKey(null, cAt); } }catch(e){ console.error('Clé Groq — adoption cloud', e); }
-    const cur = { itemStates, customListings, customCfa, customEmployeurs, suivi, hiddenIds, trash, lastScanDate };   // état EN MÉMOIRE à cet instant
+    const cur = { itemStates, customListings, customCfa, customEmployeurs, suivi, hiddenIds, trash, trashGone, lastScanDate };   // état EN MÉMOIRE à cet instant
     const u = cloudNewer ? unionState(cloud, cur, localModified) : unionState(cur, cloud, cloud.lastModified || 0);
     if(cloudNewer || u.extra){
       await autoBackup('avant synchro cloud');
       const s = u.state;
       itemStates = s.itemStates; customListings = s.customListings; customCfa = s.customCfa; customEmployeurs = s.customEmployeurs;
-      suivi = Array.isArray(s.suivi) ? s.suivi : suivi; hiddenIds = s.hiddenIds; trash = s.trash; lastScanDate = s.lastScanDate;
+      suivi = Array.isArray(s.suivi) ? s.suivi : suivi; hiddenIds = s.hiddenIds; trash = s.trash; trashGone = s.trashGone || {}; lastScanDate = s.lastScanDate;
       if(cloudNewer && !u.extra) await safeStorageSet(STORAGE_KEY, JSON.stringify({ ...s, lastModified: cloud.lastModified }));
       else await persistState();      // les deux côtés apportent quelque chose : sauvegarde locale + renvoi vers le cloud, rien n'est perdu
       renderAll(); updateScanHead(); updateTrashBadge();
@@ -1479,7 +1485,7 @@
         customEmployeurs = parsed.customEmployeurs || [];
         suivi = Array.isArray(parsed.suivi) ? parsed.suivi : null;
         hiddenIds = parsed.hiddenIds || [];
-        trash = parsed.trash || []; trash.forEach(t => { if(t && t.item) cleanListing(t.item); });
+        trash = parsed.trash || []; trashGone = parsed.trashGone || {}; trash.forEach(t => { if(t && t.item) cleanListing(t.item); });
         lastScanDate = parsed.lastScanDate || null;
         // Filet de sécurité : copie du dossier tel que chargé au démarrage, jamais retouchée pendant
         // la session. Si un pépin vide ou corrompt la sauvegarde principale plus tard, cette copie
@@ -1507,7 +1513,7 @@
   }
 
   async function persistState(){
-    const payload = { itemStates, customListings, customCfa, customEmployeurs, suivi, hiddenIds, trash, lastScanDate, lastModified: Date.now() };
+    const payload = { itemStates, customListings, customCfa, customEmployeurs, suivi, hiddenIds, trash, trashGone, lastScanDate, lastModified: Date.now() };
     try{ const pv = await safeStorageGet(STORAGE_KEY); if(pv && pv.value){ const po = JSON.parse(pv.value); if(stateScore(payload) < stateScore(po) * 0.9) await autoBackup('avant baisse du dossier', po, true); } }catch(e){}   // jamais écraser en silence un dossier plus riche
     const ok = await safeStorageSet(STORAGE_KEY, JSON.stringify(payload));
     if(ok) flashSaved();
@@ -1602,7 +1608,7 @@ function allListings(){
     if(!entry) return;
     if(entry.suivi){
       ensureSuivi(); if(!suivi.some(x=>x.id===entry.suivi.id)){ suivi.push({...entry.suivi}); suivi.sort((a,b)=>a.o.localeCompare(b.o,'fr',{sensitivity:'base'})); }
-      { const tk='sv:'+svKey(String(entry.suivi.o).replace(/\s+–\s+[^–]+$/,'')); hiddenIds = hiddenIds.filter(h=>h!==entry.suivi.id && h!==tk); } trash.splice(idx,1); svSave(); renderTrashModal(); updateTrashBadge(); return;
+      { const tk='sv:'+svKey(String(entry.suivi.o).replace(/\s+–\s+[^–]+$/,'')); hiddenIds = hiddenIds.filter(h=>h!==entry.suivi.id && h!==tk); } trashBury(trash[idx]); trash.splice(idx,1); svSave(); renderTrashModal(); updateTrashBadge(); return;
     }
     if(entry.wasBase){
       hiddenIds = hiddenIds.filter(hid=>hid!==entry.item.id && hid!==svJobKey(entry.item));
@@ -1611,7 +1617,7 @@ function allListings(){
       customListings.push({...entry.item});
     }
     hiddenIds = hiddenIds.filter(hid=>hid!==svJobKey(entry.item));   // restaurée : le scan peut de nouveau la reconnaître
-    trash.splice(idx,1);
+    trashBury(trash[idx]); trash.splice(idx,1);
     scheduleSave();
     renderAll();
     renderTrashModal();
@@ -1619,7 +1625,7 @@ function allListings(){
   }
 
   function purgeFromTrash(idx){
-    trash.splice(idx,1);
+    trashBury(trash[idx], true); trash.splice(idx,1);
     scheduleSave();
     renderTrashModal();
     updateTrashBadge();
@@ -1628,7 +1634,8 @@ function allListings(){
   function emptyTrash(){
     if(trash.length===0) return;
     if(!confirm(`Vider la corbeille (${trash.length} élément${trash.length>1?'s':''}) définitivement ? Action irréversible.`)) return;
-    trash = [];
+    Object.keys(trashGone).forEach(k => { if(!k.startsWith('d:') || trashGone[k] < Date.now() - 90*864e5) delete trashGone[k]; });   // ménage des anciennes traces
+    trash.forEach(t => trashBury(t, true)); trashGone['*'] = Date.now(); trash = [];
     scheduleSave();
     renderTrashModal();
     updateTrashBadge();
@@ -3601,7 +3608,7 @@ Réponds uniquement en JSON, tableau d'objets avec EXACTEMENT les clés : id (re
   async function downloadBackup(){
     const payload = {
       app:'radar-alternance-sio-sisr', version:1, exportedAt:new Date().toISOString(),
-      itemStates, customListings, customCfa, customEmployeurs, suivi, hiddenIds, trash, lastScanDate, lastModified: Date.now()
+      itemStates, customListings, customCfa, customEmployeurs, suivi, hiddenIds, trash, trashGone, lastScanDate, lastModified: Date.now()
     };
     const json = JSON.stringify(payload, null, 2);
     const filename = `radar-alternance-sauvegarde-${fileStamp()}.json`;
@@ -3631,7 +3638,7 @@ Réponds uniquement en JSON, tableau d'objets avec EXACTEMENT les clés : id (re
       app:'radar-alternance-sio-sisr', version:1,
       exportedAt: data.lastModified ? new Date(data.lastModified).toISOString() : new Date().toISOString(),
       itemStates: data.itemStates||{}, customListings: data.customListings||[], customCfa: data.customCfa||[],
-      customEmployeurs: data.customEmployeurs||[], suivi: data.suivi||null, hiddenIds: data.hiddenIds||[], trash: data.trash||[],
+      customEmployeurs: data.customEmployeurs||[], suivi: data.suivi||null, hiddenIds: data.hiddenIds||[], trash: data.trash||[], trashGone: data.trashGone||{},
       lastScanDate: data.lastScanDate||null, lastModified: data.lastModified||null
     };
     const json = JSON.stringify(payload, null, 2);
@@ -3669,7 +3676,7 @@ Réponds uniquement en JSON, tableau d'objets avec EXACTEMENT les clés : id (re
     }
     const lines = useful.map(c => '• '+dt(c.o)+' : '+c.p.rows+' ligne(s) du suivi avec relances/statuts, '+c.p.st+' statut(s) d’annonces, '+c.p.li+' annonce(s)').join('\n');
     if(!confirm('Copies de secours trouvées :\n'+lines+'\n\nFusionner avec ton dossier actuel ? Rien n’est supprimé : ton scan et ce que tu as fait depuis sont gardés.')) return;
-    await safeStorageSet(STORAGE_KEY + '_before_rescue', JSON.stringify({ itemStates, customListings, customCfa, customEmployeurs, suivi, hiddenIds, trash, lastScanDate, lastModified: Date.now() }));
+    await safeStorageSet(STORAGE_KEY + '_before_rescue', JSON.stringify({ itemStates, customListings, customCfa, customEmployeurs, suivi, hiddenIds, trash, trashGone, lastScanDate, lastModified: Date.now() }));
     const done = []; for(const c of useful){ const sm = await mergeStateData(c.o); if(sm) done.push(sm); }
     alert('✅ Récupération terminée : '+(done.join(' ; ') || 'rien de nouveau')+'.\n\nTélécharge maintenant une sauvegarde (💾) pour la garder en lieu sûr.');
   }
@@ -3699,6 +3706,7 @@ Réponds uniquement en JSON, tableau d'objets avec EXACTEMENT les clés : id (re
     if(Array.isArray(data.suivi)) suivi = data.suivi;
     hiddenIds         = data.hiddenIds        || [];
     trash             = data.trash            || [];
+      trashGone         = data.trashGone        || {};
     lastScanDate      = data.lastScanDate     || null;
     await persistState(); // sauvegarde locale + push cloud si synchro active (la restauration devient la version la plus récente)
     renderAll();
@@ -3767,7 +3775,7 @@ Réponds uniquement en JSON, tableau d'objets avec EXACTEMENT les clés : id (re
     const trashIds = new Set(trash.filter(t=>t&&t.item&&t.item.id).map(t=>t.item.id));
     (data.trash||[]).forEach(t=>{
       const tid = t && t.item && t.item.id;
-      if(tid && !trashIds.has(tid)){ trash.push(t); trashIds.add(tid); addedTrash++; }
+      if(tid && !trashIds.has(tid)){ trash.push({...t, deletedAt:Date.now()}); trashIds.add(tid); addedTrash++; }
     });
 
     await persistState(); // sauvegarde locale + push cloud si synchro active
@@ -3811,7 +3819,7 @@ Réponds uniquement en JSON, tableau d'objets avec EXACTEMENT les clés : id (re
     customCfa = [];
     customEmployeurs = [];
     hiddenIds = [];
-    trash = [];
+    trash = []; trashGone = {'*': Date.now()};
     lastScanDate = null;
     await persistState(); // sauvegarde locale complète + push cloud si synchro active
     document.getElementById('scanHeadDate').textContent = '16/08/2026';
