@@ -399,6 +399,9 @@
 .sv-table th{position:sticky;top:0;background:var(--surface);text-align:left;padding:8px;border-bottom:1px solid var(--border)}
 .sv-table td{padding:7px 8px;border-bottom:1px solid var(--border);vertical-align:top}
 .sv-table td a{color:var(--cyan);word-break:break-all}.sv-info{max-width:260px;opacity:.85}
+.sv-table .sv-grow td{background:var(--surface-2);border-top:2px solid var(--cyan);font-size:13px}
+.sv-sub td:first-child{border-left:4px solid var(--cyan)}.sv-sub td:nth-child(2)::before{content:'↳ ';color:var(--cyan)}
+.sv-ad{margin-top:4px;line-height:1.45}.sv-ad summary{cursor:pointer;color:var(--cyan)}
 .sv-table select{background:transparent;color:var(--c);border:1px solid var(--c);border-radius:6px;padding:3px 4px;font:600 11.5px var(--sans)}
 .sv-act button,.sv-it-a button{cursor:pointer}.sv-act button{background:none;border:0;font-size:15px}
 .sv-rel{white-space:nowrap}
@@ -1842,7 +1845,7 @@ function allListings(){
           ${item.lien && item.lien!=='#' ? `<a href="${escapeHtml(item.lien)}" target="_blank" rel="noopener noreferrer" class="${item.lienConsultable===false?'link-unavailable':''}">${item.lienConsultable===false ? '🔗 Lien (non consultable)' : '🔗 Lien officiel'}</a>` : ''}
           ${item.email ? `<a href="mailto:${escapeHtml(item.email)}">✉️ ${escapeHtml(item.email)}</a>` : ''}
           ${item.telephone ? `<a href="tel:${escapeHtml(String(item.telephone).replace(/[^\d+]/g,''))}">📞 ${escapeHtml(item.telephone)}</a>` : ''}
-          <button class="btn secondary sv-apply-btn" data-id="${escapeHtml(item.id)}" style="font-size:12.5px;padding:6px 10px;border:2px solid ${ty[0]};color:${ty[0]};">✉️ Candidature · ${ty[1]}</button>
+          <button class="btn secondary sv-apply-btn" data-id="${escapeHtml(item.id)}" style="font-size:12.5px;padding:6px 10px;border:2px solid ${ty[0]};color:${ty[0]};${ty[2]||''}">${ty[2] ? '📢 Répondre à l’annonce' : '✉️ Candidature · '+ty[1]}</button>
           <button class="btn ghost sv-hors-btn" data-id="${escapeHtml(item.id)}" title="Déjà postulé en dehors de l’appli (via un CFA, un site…)" style="font-size:12.5px;padding:6px 10px;">📨 Déjà postulé (hors appli)</button>
           <button class="btn ghost edit-btn" data-id="${escapeHtml(item.id)}" style="font-size:12.5px;padding:6px 10px;">✏️ Modifier</button>
           <button class="btn ghost delete-btn" data-id="${escapeHtml(item.id)}" style="font-size:12.5px;padding:6px 10px;">🗑️ Supprimer</button>
@@ -4193,6 +4196,26 @@ function svBadges(n){
 const svSave = () => { scheduleSave(); renderSuivi(); renderGrid(); renderStats(); if($id('svPop').classList.contains('open')) svPopup(true); };
 
 /* ---------- Tableau de bord ---------- */
+/* Texte de l’annonce repris dans le suivi */
+function svAdText(a){
+  const l = (t,v) => v ? '<div><b>'+t+' :</b> '+escapeHtml(String(v))+'</div>' : '';
+  return '<details class="sv-ad"><summary>📄 Texte de l’annonce</summary><b>'+escapeHtml(a.poste||'')+'</b>'+l('Lieu',a.lieu)+l('Niveau',a.niveau)+l('Missions',a.missions)+l('Début',a.debut)+l('Échéance',a.echeance)+(/^https?:/i.test(a.lien||'') ? '<a href="'+escapeHtml(a.lien)+'" target="_blank" rel="noopener">Voir l’annonce en ligne</a>' : '')+'</details>';
+}
+/* Une entreprise = un bloc : ses candidatures puis ses autres annonces en sous-lignes (affichage seul, données inchangées) */
+function svGrouped(rows, adMap, row){
+  const key = n => empKey(svOrgName(n)), groups = new Map(), others = new Map();
+  const adIds = c => [c.ad, ...(c.h||[]).map(h=>h.ai)];
+  const push = (m,k,v) => m.has(k) ? m.get(k).push(v) : m.set(k,[v]);
+  rows.forEach(c => push(groups, key(c.o)||c.id, c));
+  if(svFilter.st==='all' && !svFilter.due){ const used = new Set(svList().flatMap(adIds)); adMap.forEach(a => { const n = svEnt(a); if(n && !used.has(a.id) && !svSpont(a)) push(others, key(n), a); }); }
+  return [...groups].map(([k,cs]) => {
+    const extra = others.get(k)||[], many = cs.length+extra.length>1;
+    const subs = cs.map(c => { const a = adIds(c).map(id=>adMap.get(id)).find(x=>x && !svSpont(x)); let h = row(c); if(a) h = h.replace('</td><td class="sv-act">', () => svAdText(a)+'</td><td class="sv-act">'); return many ? h.replace('<tr ', '<tr class="sv-sub" ') : h; }).join('');
+    if(!many) return subs;
+    return '<tr class="sv-grow"><td colspan="8">🏢 <b>'+escapeHtml(svOrgName(cs[0].o))+'</b> · '+cs.length+' candidature(s)'+(extra.length ? ' · '+extra.length+' autre(s) annonce(s)' : '')+'</td></tr>'+subs
+      + extra.map(a => '<tr class="sv-sub"><td></td><td colspan="6"><b>'+escapeHtml(svPoste(a.poste))+'</b>'+svAdText(a)+'</td><td class="sv-act"><button data-sv="ad-mail" data-ad="'+escapeHtml(a.id)+'" title="Répondre à l’annonce" style="background:#2f6bff;border-color:#2f6bff">✉️</button></td></tr>').join('');
+  }).join('');
+}
 function renderSuivi(){
   const list = svList(), due = svDue(); svBadges(due.length);
   if(svView!=='suivi') return;
@@ -4216,8 +4239,8 @@ function renderSuivi(){
   <label class="chk"><input type="checkbox" id="svDue" ${svFilter.due?'checked':''}> Relances dues</label><label class="chk" title="Lance « Scanner entreprises » tout seul 1 fois par jour à l’ouverture de l’appli (clé Groq requise)"><input type="checkbox" id="svAutoEnt" ${svAutoEntOn()?'checked':''}> 🔁 Scan auto entreprises</label><button class="btn primary" data-sv="add">+ Candidature</button><button class="btn ghost" data-sv="nolink" title="Passe en LIEN INVALIDE les lignes « À FAIRE SUR SITE » sans e-mail ni lien direct de candidature spontanée (≠ hors cible : l’entreprise reste au suivi, sans relance)">🧹 Sans lien direct (${suivi.filter(svNoDirect).length})</button><button class="btn ghost" data-sv="chk" title="Contrôle les liens de candidature déjà enregistrés (page introuvable = lien retiré)">🔗 Vérifier les liens</button><button class="btn ghost" data-sv="addcfa" title="Candidature déjà envoyée en dehors de l’appli (via un CFA, un site…)">📨 Hors appli / CFA</button><button class="btn ghost" data-sv="cv">📎 CV</button><button class="btn ghost" data-sv="upd" title="Vide le cache de l’appli installée puis recharge (vos données sont conservées)">🔄 v13</button><button class="btn ghost" data-sv="ads" title="Ajoute aux annonces les entreprises du suivi qui n’y sont pas">↔ Entreprises → annonces</button><button class="btn secondary" data-sv="adr" title="Corrige les adresses des candidatures marquées « ADRESSE INVALIDE » (les autres ne sont pas touchées)">🔎 Adresses invalides</button><button class="btn ghost" data-sv="dup" title="Fusionne les lignes du suivi qui désignent la même entreprise (la plus avancée est conservée, rien n’est perdu)">🧹 Doublons</button><button class="btn secondary" data-sv="xlsx" title="Télécharge le suivi au même format que le fichier de référence : Suivi, Stats, Légende, Mails relances, Groupes Cci">⬇ Excel</button><button class="btn ghost" data-sv="csv">⬇ CSV</button></div>
   ${svLegend()}
     <div class="sv-count">${rows.length} / ${tot} candidature(s)</div>
-  <div class="sv-scroll"><table class="sv-table"><thead><tr><th>N°</th><th>Organisme</th><th>E-mail</th><th>Statut</th><th>Envoi</th><th>Relances</th><th>Info</th><th></th></tr></thead><tbody>${rows.map(c=>`<tr data-id="${c.id}"><td>${c.n0||''}</td><td><b>${escapeHtml(c.o)}</b>${svStage(c)!==null?'<br>'+(svStage(c)>0 && svAnnOf(c,adMap) ? svPill('annonce') : '')+svPill(svTypeRow(c,svStage(c),adMap)):''}</td><td>${c.e?`<a href="mailto:${escapeHtml(c.e)}">${escapeHtml(c.e)}</a>`:'—'}</td>
-  <td><select data-sv="st" style="--c:${SV_COL[c.s]||'#888'}">${SV_STATUTS.map(s=>`<option ${c.s===s?'selected':''}>${s}</option>`).join('')}</select></td><td>${frD(c.d)}</td><td class="sv-rel">${chip(c)||'—'}</td><td class="sv-info">${escapeHtml((c.n||'').slice(0,140))}</td><td class="sv-act">${svStage(c)===0&&(!c.e||c.s==='À FAIRE SUR SITE')?'<button data-sv="site" title="Ouvrir le site (texte copié)">🌐</button>':''}${svStage(c)===0?'<button data-sv="done" title="Marquer comme fait">✅</button>':''}${c.h&&c.h.length?'<button data-sv="undo" title="Retour en arrière — '+svUndoLbl(c.h[c.h.length-1])+'">↩️</button>':''}${svStage(c)!==null?'<button data-sv="mail" title="Envoyer / relancer" style="border:2px solid '+svTypeInfo(svAnnOf(c,adMap) ? 'annonce' : svTypeRow(c,svStage(c),adMap))[0]+'">✉️</button>':''}<button data-sv="edit" title="Modifier">✏️</button>${c.s==='HORS CIBLE'?'':'<button data-sv="off" title="Hors cible : plus de relance, jamais reproposée par le scan">🚫</button>'}<button data-sv="del" title="Supprimer">🗑️</button></td></tr>`).join('')}</tbody></table></div>`;
+  <div class="sv-scroll"><table class="sv-table"><thead><tr><th>N°</th><th>Organisme</th><th>E-mail</th><th>Statut</th><th>Envoi</th><th>Relances</th><th>Info</th><th></th></tr></thead><tbody>${svGrouped(rows, adMap, c=>`<tr data-id="${c.id}"><td>${c.n0||''}</td><td><b>${escapeHtml(c.o)}</b>${svStage(c)!==null?'<br>'+(svStage(c)>0 && svAnnOf(c,adMap) ? svPill('annonce') : '')+svPill(svTypeRow(c,svStage(c),adMap)):''}</td><td>${c.e?`<a href="mailto:${escapeHtml(c.e)}">${escapeHtml(c.e)}</a>`:'—'}</td>
+  <td><select data-sv="st" style="--c:${SV_COL[c.s]||'#888'}">${SV_STATUTS.map(s=>`<option ${c.s===s?'selected':''}>${s}</option>`).join('')}</select></td><td>${frD(c.d)}</td><td class="sv-rel">${chip(c)||'—'}</td><td class="sv-info">${escapeHtml((c.n||'').slice(0,140))}</td><td class="sv-act">${svStage(c)===0&&(!c.e||c.s==='À FAIRE SUR SITE')?'<button data-sv="site" title="Ouvrir le site (texte copié)">🌐</button>':''}${svStage(c)===0?'<button data-sv="done" title="Marquer comme fait">✅</button>':''}${c.h&&c.h.length?'<button data-sv="undo" title="Retour en arrière — '+svUndoLbl(c.h[c.h.length-1])+'">↩️</button>':''}${svStage(c)!==null?'<button data-sv="mail" title="Envoyer / relancer" style="border:2px solid '+svTypeInfo(svAnnOf(c,adMap) ? 'annonce' : svTypeRow(c,svStage(c),adMap))[0]+';'+(svAnnOf(c,adMap) ? svTypeInfo('annonce')[2] : '')+'">✉️</button>':''}<button data-sv="edit" title="Modifier">✏️</button>${c.s==='HORS CIBLE'?'':'<button data-sv="off" title="Hors cible : plus de relance, jamais reproposée par le scan">🚫</button>'}<button data-sv="del" title="Supprimer">🗑️</button></td></tr>`)}</tbody></table></div>`;
 }
 function setView(v){
   svView = v;
@@ -4697,7 +4720,7 @@ function svMarkSent(c,k){ svSnap(c,k); if(k===0) c.ch = (c.s==='À FAIRE SUR SIT
 const svEnc = s => encodeURIComponent(s).replace(/%40/g,'@').replace(/%2C/g,',');
 const svMailto = (to,bcc,sub,body) => 'mailto:'+svEnc(to||'')+'?'+[bcc ? 'bcc='+svEnc(bcc.replace(/\s+/g,'')) : '', 'subject='+svEnc(sub), 'body='+svEnc(svLinks(body).replace(/\r?\n/g,'\r\n'))].filter(Boolean).join('&');
 /* Code couleur des mails préparés : repère dans l’appli, le mail envoyé reste en texte simple */
-function svTypeInfo(t){ return ({ annonce:['#4da3ff','Suite à annonce'], spont:['#3ddc8c','Spontanée'], cfa:['#b48cff','CFA'], r1:['#facc15','Relance 1'], r2:['#fb7a29','Relance 2'], r3:['#f472b6','Relance 3'] })[t]; }
+function svTypeInfo(t){ return ({ annonce:['#2f6bff','📢 Réponse à une annonce','background:#2f6bff;color:#fff;'], spont:['#3ddc8c','Spontanée'], cfa:['#b48cff','CFA'], r1:['#facc15','Relance 1'], r2:['#fb7a29','Relance 2'], r3:['#f472b6','Relance 3'] })[t]; }
 function svLegend(){ return '<div style="margin-bottom:8px;font-size:12px">Mails : '+['annonce','spont','cfa','r1','r2','r3'].map(svPill).join('')+'</div>'; }
 function svTypeOrg(name, it){ const n = nrm(name); return ((it && it.cfa) || CFA_RX.test(n) || /\b(cfa|esna|ecole|iut|universite|lycee)\b/.test(n)) ? 'cfa' : 'spont'; }
 function svTypeAd(it){ return (/^suivi-/.test(it.id) || /spontan/i.test(it.poste||'')) ? svTypeOrg(svEnt(it)||it.cfa||it.entreprise, it) : 'annonce'; }
@@ -4708,10 +4731,10 @@ function svAnnOf(c, m){ const get = id => id ? (m ? m.get(id) : allListings().fi
   const ad = get(c && c.ad); if(ad) return !svSpont(ad); return /^an-/.test((c && c.id)||'') || /annonce\s*«/i.test((c && c.n)||''); }
 function svRelText(k, ann){ const m = svText(k); return ann ? { subject:m.subject, body:m.body.replace(/candidature spontanée/g,'candidature à votre offre') } : m; }
 function svTypeRow(c, k, m){ if(k>0) return 'r'+k; const ad = c.ad ? (m ? m.get(c.ad) : allListings().find(x=>x.id===c.ad)) : null; return svAnnOf(c,m) ? 'annonce' : svTypeOrg(c.o, ad); }
-function svPill(t){ const [col,lab] = svTypeInfo(t); return '<span style="display:inline-block;margin:3px 3px 0 0;padding:2px 8px;border-radius:9px;font-size:11px;font-weight:700;color:'+col+';border:1px solid '+col+';background:'+col+'22">'+lab+'</span>'; }
+function svPill(t){ const [col,lab] = svTypeInfo(t); return '<span style="display:inline-block;margin:3px 3px 0 0;padding:2px 8px;border-radius:9px;font-size:11px;font-weight:700;color:'+col+';border:1px solid '+col+';background:'+col+'22;'+(svTypeInfo(t)[2]||'')+'">'+lab+'</span>'; }
 function svOpenMail(o){
   svCtx = o;
-  $id('svMailTitle').textContent = o.title; { const c = o.kind==='row' ? svList().find(x=>x.id===o.id) : null, t = o.kind==='group' ? (o.k ? 'r'+o.k : 'spont') : o.it ? svTypeAd(o.it) : c ? svTypeRow(c,o.k) : 'spont', ann = o.k>0 && (o.kind==='group' ? o.ann : !!c && svAnnOf(c)), col = svTypeInfo(ann ? 'annonce' : t)[0], lab = (ann ? 'Suite à annonce · ' : '')+svTypeInfo(t)[1], el = $id('svm-type'); el.textContent = '● '+lab; el.style.cssText = 'color:'+col+';background:'+col+'22;border-left:6px solid '+col+';border-radius:6px;padding:8px 10px;margin-bottom:8px;font-weight:700'; const isAnn = ann || t==='annonce'; if(isAnn){ el.textContent = '📢 RÉPONSE À UNE ANNONCE'+(ann ? ' · '+svTypeInfo(t)[1] : ''); el.style.cssText += ';background:'+col+';color:#06121f;font-size:15px'; } $id('svMail').querySelector('.sv-box').style.border = isAnn ? '4px solid '+col : ''; $id('svMailTitle').style.borderBottom = '4px solid '+col; $id('svm-prev').style.borderLeft = '8px solid '+col; } $id('svm-to').value = o.to||''; $id('svm-bcc').value = o.bcc||''; $id('svm-sub').value = o.subject; $id('svm-body').value = svLinks(o.body); svPrev();
+  $id('svMailTitle').textContent = o.title; { const c = o.kind==='row' ? svList().find(x=>x.id===o.id) : null, t = o.kind==='group' ? (o.k ? 'r'+o.k : 'spont') : o.it ? svTypeAd(o.it) : c ? svTypeRow(c,o.k) : 'spont', ann = o.k>0 && (o.kind==='group' ? o.ann : !!c && svAnnOf(c)), col = svTypeInfo(ann ? 'annonce' : t)[0], lab = (ann ? 'Suite à annonce · ' : '')+svTypeInfo(t)[1], el = $id('svm-type'); el.textContent = '● '+lab; el.style.cssText = 'color:'+col+';background:'+col+'22;border-left:6px solid '+col+';border-radius:6px;padding:8px 10px;margin-bottom:8px;font-weight:700'; const isAnn = ann || t==='annonce'; if(isAnn){ el.textContent = '📢 RÉPONSE À UNE ANNONCE'+(ann ? ' · '+svTypeInfo(t)[1] : ''); el.style.cssText += ';background:'+col+';color:#fff;font-size:15px'; } $id('svMail').querySelector('.sv-box').style.border = isAnn ? '4px solid '+col : ''; $id('svMailTitle').style.borderBottom = '4px solid '+col; $id('svm-prev').style.borderLeft = '8px solid '+col; } $id('svm-to').value = o.to||''; $id('svm-bcc').value = o.bcc||''; $id('svm-sub').value = o.subject; $id('svm-body').value = svLinks(o.body); svPrev();
   $id('svm-bccw').style.display = o.bcc ? '' : 'none'; $id('svm-note').textContent = (o.note||'') + (o.site ? ' Le bouton « 📎 CV » télécharge '+SV_CV_NAME+' à joindre au formulaire.' : SV_CV_HINT); $id('svm-site').style.display = o.url ? '' : 'none'; $id('svm-site').textContent = o.site ? '🌐 Copier + ouvrir le site' : '🌐 Site'; $id('svMail').classList.toggle('sv-site', !!o.site);
   $id('svMail').classList.add('open');
 }
@@ -4857,10 +4880,10 @@ function svAdsDeja(){
 }
 function svAdsHtml(){   // annonces à traiter : nouvelles entreprises, puis entreprises déjà contactées
   const adMap = new Map(allListings().map(a=>[a.id,a])), l = svList().filter(c => svStage(c)===0 && svAnnOf(c,adMap)), deja = svAdsDeja();
-  const item = (attr, nom, info, btn) => `<div class="sv-item" style="border-left:6px solid #4da3ff"${attr}><div class="sv-it-h"><b>${escapeHtml(nom)}</b> ${svPill('annonce')}</div><div class="sv-line">${escapeHtml(info)}</div><div class="sv-it-a"><button class="btn secondary" ${btn}>✉️ Préparer</button></div></div>`;
+  const item = (attr, nom, info, btn) => `<div class="sv-item" style="border-left:6px solid #2f6bff"${attr}><div class="sv-it-h"><b>${escapeHtml(nom)}</b> ${svPill('annonce')}</div><div class="sv-line">${escapeHtml(info)}</div><div class="sv-it-a"><button class="btn secondary" style="background:#2f6bff;color:#fff;border-color:#2f6bff" ${btn}>✉️ Préparer</button></div></div>`;
   const h = l.map(c => item(` data-id="${c.id}"`, c.o, c.e || 'Pas d’e-mail : candidature via le site', 'data-sv="mail"')).join('')
     + deja.map(({a,c}) => item('', svEnt(a), 'Déjà contactée'+((c.dsp||c.d)?' le '+frD(c.dsp||c.d):'')+' · '+svPoste(a.poste), `data-sv="ad-mail" data-ad="${escapeHtml(a.id)}"`)).join('');
-  return `<div class="sv-panel" style="border:2px solid #4da3ff"><h3>📢 Annonces — mails à envoyer (${l.length+deja.length})</h3><div class="sv-gl">${h || '<p class="sv-line">Aucune annonce en attente d’envoi.</p>'}</div></div>`;
+  return `<div class="sv-panel" style="border:2px solid #2f6bff"><h3>📢 Annonces — mails à envoyer (${l.length+deja.length})</h3><div class="sv-gl">${h || '<p class="sv-line">Aucune annonce en attente d’envoi.</p>'}</div></div>`;
 }
 function svGroupsHtml(){
   svGrp = svGroups(); const t = todayISO();
