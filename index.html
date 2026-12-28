@@ -402,6 +402,7 @@
 .sv-table .sv-grow td{background:var(--surface-2);border-top:2px solid var(--cyan);font-size:13px}
 .sv-sub td:first-child{border-left:4px solid var(--cyan)}.sv-sub td:nth-child(2)::before{content:'↳ ';color:var(--cyan)}
 .sv-ad{margin-top:4px;line-height:1.45}.sv-ad summary{cursor:pointer;color:var(--cyan)}
+.sv-emp{border:1px solid var(--border);border-radius:10px;padding:8px;margin:8px 0}.sv-emp .sv-item{margin:8px 0 0 12px}
 .sv-table select{background:transparent;color:var(--c);border:1px solid var(--c);border-radius:6px;padding:3px 4px;font:600 11.5px var(--sans)}
 .sv-act button,.sv-it-a button{cursor:pointer}.sv-act button{background:none;border:0;font-size:15px}
 .sv-rel{white-space:nowrap}
@@ -697,7 +698,7 @@
 <div class="sv-ov" id="svPop"><div class="sv-box"><h2>🔔 Relances à faire (<span id="svPopN">0</span>)</h2><div class="sv-body" id="svPopList"></div><div class="sv-foot"><button class="btn ghost" id="svPopLater" type="button">Plus tard aujourd’hui</button><button class="btn primary" id="svPopClose" type="button">Fermer</button></div></div></div>
 <div class="sv-ov" id="svAdr"><div class="sv-box"><h2>🔎 Adresses e-mail invalides</h2><div class="sv-body"><p class="sv-line" style="font-size:12.5px;opacity:.85;margin:0 0 8px">Traite uniquement les candidatures dont le statut est « ADRESSE INVALIDE » : l’adresse est contrôlée (syntaxe et domaine), puis une adresse réellement publiée par l’organisme est recherchée sur le web et contrôlée à son tour, jusqu’à obtenir une adresse valide (4 essais par organisme, 3 passages). Une adresse corrigée passe en « À RENVOYER ». Toutes les autres candidatures (envoyées, à l’étude, à renvoyer…) ne sont ni contrôlées ni modifiées. Seule l’existence du domaine est vérifiable ici : l’existence de la boîte ne se voit qu’à l’envoi (retour « 550 ») — remettez alors la candidature en « ADRESSE INVALIDE » pour relancer la recherche.</p><div class="adr-prog" id="svAdrProg"></div><div class="adr-log" id="svAdrLog"></div></div><div class="sv-foot"><button class="btn ghost" id="svAdrClose" type="button">Fermer</button><button class="btn ghost" id="svAdrStopBtn" type="button" style="display:none">⏹ Arrêter</button><button class="btn primary" id="svAdrGo" type="button" disabled>▶ Rechercher et corriger</button></div></div></div>
 <div class="sv-ov" id="svEd"><div class="sv-box"><h2 id="svEdTitle">Candidature</h2><div class="sv-body"><label class="sv-fld">Organisme<input id="sv-o"></label><label class="sv-fld">Adresse e-mail<input id="sv-e" type="email"></label><label class="sv-fld" style="display:flex;align-items:center;gap:8px"><input id="sv-site" type="checkbox" style="width:auto"> Candidature faite sur le site / hors e-mail (pas de relance automatique)</label><label class="sv-fld">Statut<select id="sv-s"></select></label><label class="sv-fld">Date d’envoi<input id="sv-d" type="date"></label><label class="sv-fld">Relancer le (pop-up de rappel)<input id="sv-rl" type="date"></label><label class="sv-fld">Action / info<textarea id="sv-n" rows="3"></textarea></label></div><div class="sv-foot"><button class="btn ghost" id="svEdCancel" type="button">Annuler</button><button class="btn primary" id="svEdSave" type="button">Enregistrer</button></div></div></div>
-<div class="sv-ov" id="svMail"><div class="sv-box"><h2 id="svMailTitle">Message</h2><div class="sv-body"><div id="svm-type"></div><div class="sv-from">De : <b>Simon JUTGÉ</b> &lt;simon.jutge@free.fr&gt;</div><label class="sv-fld">À<input id="svm-to"></label><label class="sv-fld" id="svm-bccw">Cci (copie cachée)<textarea id="svm-bcc" rows="3"></textarea></label><label class="sv-fld">Objet<input id="svm-sub"></label><label class="sv-fld">Message<textarea id="svm-body" rows="14"></textarea></label><div class="sv-note">Aperçu (lien cliquable). « Ouvrir ma messagerie » ouvre le mail tout prêt ; « Mail + lien bleu » copie le message et ouvre Mail sans texte : collez-le pour garder le lien bleu.</div><div id="svm-prev" class="sv-prev"></div><div class="sv-note" id="svm-note"></div></div><div class="sv-foot"><button class="btn ghost" data-sv="m-close" type="button">Fermer</button><button class="btn ghost" data-sv="m-copy" type="button">📋 Copier</button><button class="btn ghost" data-sv="m-eml" type="button">⬇ Brouillon .eml</button><button class="btn ghost" data-sv="m-cv" type="button">📎 CV</button><button class="btn ghost" id="svm-site" data-sv="m-site" type="button">🌐 Site</button><button class="btn secondary" id="svm-open" data-sv="m-open" type="button">✉️ Ouvrir ma messagerie</button><button class="btn ghost" data-sv="m-open2" type="button">✉️ Mail + lien bleu</button><button class="btn primary" id="svm-sent" data-sv="m-sent" type="button">✅ Marquer envoyé</button></div></div></div>
+<div class="sv-ov" id="svMail"><div class="sv-box"><h2 id="svMailTitle">Message</h2><div class="sv-body"><div id="svm-type"></div><div id="svm-ad"></div><div class="sv-from">De : <b>Simon JUTGÉ</b> &lt;simon.jutge@free.fr&gt;</div><label class="sv-fld">À<input id="svm-to"></label><label class="sv-fld" id="svm-bccw">Cci (copie cachée)<textarea id="svm-bcc" rows="3"></textarea></label><label class="sv-fld">Objet<input id="svm-sub"></label><label class="sv-fld">Message<textarea id="svm-body" rows="14"></textarea></label><div class="sv-note">Aperçu (lien cliquable). « Ouvrir ma messagerie » ouvre le mail tout prêt ; « Mail + lien bleu » copie le message et ouvre Mail sans texte : collez-le pour garder le lien bleu.</div><div id="svm-prev" class="sv-prev"></div><div class="sv-note" id="svm-note"></div></div><div class="sv-foot"><button class="btn ghost" data-sv="m-close" type="button">Fermer</button><button class="btn ghost" data-sv="m-copy" type="button">📋 Copier</button><button class="btn ghost" data-sv="m-eml" type="button">⬇ Brouillon .eml</button><button class="btn ghost" data-sv="m-cv" type="button">📎 CV</button><button class="btn ghost" id="svm-site" data-sv="m-site" type="button">🌐 Site</button><button class="btn secondary" id="svm-open" data-sv="m-open" type="button">✉️ Ouvrir ma messagerie</button><button class="btn ghost" data-sv="m-open2" type="button">✉️ Mail + lien bleu</button><button class="btn primary" id="svm-sent" data-sv="m-sent" type="button">✅ Marquer envoyé</button></div></div></div>
 <button id="backToTopBtn" class="back-to-top" type="button" title="Retour en haut" aria-label="Retour en haut">⬆️</button>
 
 <script>(function(){
@@ -1824,6 +1825,7 @@ function allListings(){
             ${item.cyberFocus ? `<span class="badge cyber">🛡️ CYBERSÉCURITÉ</span>` : ''}
             ${isBacOk(item) ? `<span class="badge star">⭐ ACCESSIBLE BAC</span>` : ''}
             ${item.lienConsultable===false ? `<span class="badge unavailable">⚠️ NON CONSULTABLE EN LIGNE</span>` : ''}
+            ${/^suivi-/.test(item.id) || /spontan/i.test(item.poste||'') ? '' : svBadge(item)}
           </div>
         </div>
         <div>
@@ -3185,6 +3187,38 @@ function allListings(){
   // Applique un résultat de vérification sur une annonce existante (base ou custom), en réutilisant
   // le même mécanisme que l'édition manuelle (_editedBase) : une annonce de base vérifiée devient une
   // copie dans customListings qui la remplace à l'affichage — aucun nouvel état global à synchroniser.
+  /* Fraîcheur d'une annonce : 'close', 'ancienne' (plus de 60 j ou lien mort, à vérifier) ou '' */
+  function svAdState(a){
+    const x = String(a.echeance||''), t = todayISO(), d = String(a.datePublication||'').slice(0,10);
+    if(a.etat==='close' || (/^\d{4}-\d{2}-\d{2}/.test(x) && x.slice(0,10)<t) || /expirée|offre close|candidatures? closes?|pourvue\b|retirée du portail/i.test(x)) return 'close';
+    if(a.etat==='ouverte' && diffDays(t,a.etatLe)<=30) return '';
+    return (a.lienConsultable===false || (d && diffDays(t,d)>60)) ? 'ancienne' : '';
+  }
+  function svBadge(a){
+    const s = svAdState(a), d = a.datePublication ? 'publiée le '+frD(String(a.datePublication).slice(0,10)) : 'date inconnue';
+    return '<span style="display:inline-block;font-size:11px;font-weight:700;color:'+(s==='close'?'#e2504f':s?'#e8b339':'#3ddc8c')+'">'+(s==='close'?'⛔ Expirée':s?'⏳ À vérifier':a.etat==='ouverte'?'✅ Toujours ouverte':'✅ Récente')+' · '+d+'</span>';
+  }
+  /* Recherche web : l'offre est-elle encore d'actualité ? Sans page source, le verdict reste « inconnu » */
+  async function svCheckAd(a){
+    const txt = await callGroqWithSearch('Cette offre d’alternance est-elle encore ouverte aujourd’hui ('+todayISO()+') ? « '+a.poste+' » chez « '+(a.entreprise||a.cfa)+' », publiée le '+(a.datePublication||'?')+(a.lien && a.lien!=='#' ? ', lien : '+a.lien : '')+'. Réponds uniquement en JSON : {"etat":"ouverte"|"close"|"inconnu","source":"URL de la page consultée"}. Sans page source, réponds "inconnu".', null, { light:true });
+    let j = {}; try{ j = JSON.parse((/\{[\s\S]*\}/.exec(txt)||['{}'])[0]); }catch(_){}
+    const etat = /^https?:/.test(j.source||'') && ['ouverte','close'].includes(j.etat) ? j.etat : 'inconnu';
+    applyVerificationResult(a.id, { etat, etatLe:todayISO(), _checkedAt:Date.now() });
+    await persistState(); renderAll();
+    return etat;
+  }
+  async function svCheckMailAd(o, a){
+    const say = t => { if(svCtx===o) $id('svm-ad').insertAdjacentHTML('afterbegin','<div class="sv-note"><b>'+t+'</b></div>'); };
+    const s = svAdState(a);
+    if(s==='close') return say('⛔ Offre close : mieux vaut ne pas envoyer ce mail.');
+    if(s!=='ancienne') return;
+    if(a.etat==='inconnu' && diffDays(todayISO(),a.etatLe)<7) return say('❓ Non confirmée le '+frD(a.etatLe)+' : vérifiez le lien avant d’envoyer.');
+    if(!groqApiKey) return say('⏳ Annonce ancienne : ajoutez la clé Groq (🔑) pour vérifier si elle est encore d’actualité.');
+    say('🔎 Annonce ancienne : recherche en cours…');
+    try{ const e = await svCheckAd(a); say(e==='ouverte' ? '✅ Toujours ouverte.' : e==='close' ? '⛔ Offre close : ne pas envoyer.' : '❓ Impossible de confirmer : vérifiez le lien avant d’envoyer.'); }
+    catch(err){ console.error(err); say('⚠️ Recherche impossible (limite ou réseau) : réessayez plus tard.'); }
+  }
+
   function applyVerificationResult(id, patch){
     const idx = customListings.findIndex(x=>x.id===id);
     if(idx !== -1){
@@ -3239,7 +3273,7 @@ function allListings(){
 
     function buildVerifyPrompt(sub){
       const listText = sub.map((it,idx)=> `${idx+1}. id=${it.id} | ${it.entreprise} — ${it.poste} | lien:${it.lien && it.lien!=='#' ? it.lien : 'aucun'} | email connu:${it.email||'aucun'} | tél connu:${it.telephone||'aucun'}`).join('\n');
-      return `Vérifie l'état actuel de ${sub.length>1 ? `ces ${sub.length} offres` : 'cette offre'} d'alternance déjà au dossier (ouvre chaque lien listé s'il existe). Pour chacune : le lien est-il toujours consultable et à jour (lienConsultable:true), ou mort/expiré/page d'erreur/vide (lienConsultable:false) ? Si mort, cherche un email ou téléphone de contact pour cette offre ou cet employeur. L'offre reste au dossier dans tous les cas (lien OU email OU téléphone suffit) — ne cherche pas à la faire disparaître, seulement à préciser son état actuel.
+      return `Vérifie l'état actuel de ${sub.length>1 ? `ces ${sub.length} offres` : 'cette offre'} d'alternance déjà au dossier (ouvre chaque lien listé s'il existe). Pour chacune : le lien est-il toujours consultable et à jour (lienConsultable:true), ou mort/expiré/pourvu/clos/retiré/page d'erreur/vide (lienConsultable:false) ? Si mort, cherche un email ou téléphone de contact pour cette offre ou cet employeur. L'offre reste au dossier dans tous les cas (lien OU email OU téléphone suffit) — ne cherche pas à la faire disparaître, seulement à préciser son état actuel.
 
 ${listText}
 
@@ -4199,7 +4233,35 @@ const svSave = () => { scheduleSave(); renderSuivi(); renderGrid(); renderStats(
 /* Texte de l’annonce repris dans le suivi */
 function svAdText(a){
   const l = (t,v) => v ? '<div><b>'+t+' :</b> '+escapeHtml(String(v))+'</div>' : '';
-  return '<details class="sv-ad"><summary>📄 Texte de l’annonce</summary><b>'+escapeHtml(a.poste||'')+'</b>'+l('Lieu',a.lieu)+l('Niveau',a.niveau)+l('Missions',a.missions)+l('Début',a.debut)+l('Échéance',a.echeance)+(/^https?:/i.test(a.lien||'') ? '<a href="'+escapeHtml(a.lien)+'" target="_blank" rel="noopener">Voir l’annonce en ligne</a>' : '')+'</details>';
+  return '<div>'+svBadge(a)+'</div><details class="sv-ad"><summary>📄 Texte de l’annonce</summary><b>'+escapeHtml(a.poste||'')+'</b>'+l('Lieu',a.lieu)+l('Niveau',a.niveau)+l('Missions',a.missions)+l('Début',a.debut)+l('Échéance',a.echeance)+(/^https?:/i.test(a.lien||'') ? '<a href="'+escapeHtml(a.lien)+'" target="_blank" rel="noopener">Voir l’annonce en ligne</a>' : '')+'</details>';
+}
+/* Annonce du radar liée à une ligne : par identifiant, sinon par entreprise (et titre noté) */
+var svAdIdx = new WeakMap();
+function svAdFor(c, adMap){
+  if(!c) return null;
+  const a = [c.ad, ...(c.h||[]).map(h=>h.ai)].map(id=>adMap.get(id)).find(x=>x && !svSpont(x)); if(a) return a;
+  let idx = svAdIdx.get(adMap);
+  if(!idx){ idx = new Map(); adMap.forEach(x => { const n = svEnt(x); if(n && !svSpont(x)){ const k = empKey(svOrgName(n)); idx.set(k, [...(idx.get(k)||[]), x]); } }); svAdIdx.set(adMap, idx); }
+  const same = idx.get(empKey(svOrgName(c.o)))||[], t = (String(c.n||'').match(/annonce\s*«\s*([^»]+?)\s*»/i)||[])[1];
+  return same.find(x=>svPoste(x.poste)===t) || same[0] || null;
+}
+/* Ni e-mail ni lien : cherche une adresse publiée (recherche web, page source exigée, domaine vérifié) */
+async function svFindAdr(o){
+  const row = o.kind==='row' ? svList().find(x=>x.id===o.id) : null, it = o.it, note = $id('svm-note');
+  const name = row ? row.o : it ? (svEnt(it)||it.cfa) : '';
+  const link = row ? (row.w || /https?:\/\//.test(row.n||'')) : (it && it.lien && it.lien!=='#');
+  if(!name || o.to || link || svAdrBusy) return;
+  if(!groqApiKey){ note.textContent = '⚠️ Ni e-mail ni lien : renseignez la clé Groq (🔑 Clé API) pour chercher une adresse.'; return; }
+  svAdrBusy = true; svAdrStop = false; note.textContent = '🔎 Ni e-mail ni lien : recherche d’une adresse…';
+  let found = '';
+  try{
+    if(row){ ensureSuivi(); const c = suivi.find(x=>x.id===row.id); if(await svAdrFixOne({ c, cands:[] })==='ok'){ found = c.e; if(c.s==='À FAIRE SUR SITE'){ c.s = 'À ENVOYER'; svSave(); } } }
+    else { const j = JSON.parse((/\{[\s\S]*\}/.exec(await svAdrAsk({o:name}, []))||['{}'])[0]), a = String(j.email||'').trim().toLowerCase(); if(a && j.source && (await svMailCheck(a)).ok!==false) found = it.email = a; }
+  }catch(e){ console.error(e); }
+  svAdrBusy = false;
+  if(svCtx!==o) return;
+  if(found){ $id('svm-to').value = o.to = found; o.site = false; $id('svMail').classList.remove('sv-site'); }
+  note.textContent = found ? '✅ Adresse trouvée : '+found+' (à vérifier avant envoi).' : 'Aucune adresse fiable trouvée.';
 }
 /* Une entreprise = un bloc : ses candidatures puis ses autres annonces en sous-lignes (affichage seul, données inchangées) */
 function svGrouped(rows, adMap, row){
@@ -4209,11 +4271,11 @@ function svGrouped(rows, adMap, row){
   rows.forEach(c => push(groups, key(c.o)||c.id, c));
   if(svFilter.st==='all' && !svFilter.due){ const used = new Set(svList().flatMap(adIds)); adMap.forEach(a => { const n = svEnt(a); if(n && !used.has(a.id) && !svSpont(a)) push(others, key(n), a); }); }
   return [...groups].map(([k,cs]) => {
-    const extra = others.get(k)||[], many = cs.length+extra.length>1;
-    const subs = cs.map(c => { const a = adIds(c).map(id=>adMap.get(id)).find(x=>x && !svSpont(x)); let h = row(c); if(a) h = h.replace('</td><td class="sv-act">', () => svAdText(a)+'</td><td class="sv-act">'); return many ? h.replace('<tr ', '<tr class="sv-sub" ') : h; }).join('');
+    const shown = new Set(cs.map(c=>(svAdFor(c,adMap)||{}).id)), extra = (others.get(k)||[]).filter(a=>!shown.has(a.id)), many = cs.length+extra.length>1;
+    const subs = cs.map(c => { const a = svAdFor(c, adMap); let h = row(c); if(a) h = h.replace('</td><td class="sv-act">', () => svAdText(a)+'</td><td class="sv-act">'); return many ? h.replace('<tr ', '<tr class="sv-sub" ') : h; }).join('');
     if(!many) return subs;
     return '<tr class="sv-grow"><td colspan="8">🏢 <b>'+escapeHtml(svOrgName(cs[0].o))+'</b> · '+cs.length+' candidature(s)'+(extra.length ? ' · '+extra.length+' autre(s) annonce(s)' : '')+'</td></tr>'+subs
-      + extra.map(a => '<tr class="sv-sub"><td></td><td colspan="6"><b>'+escapeHtml(svPoste(a.poste))+'</b>'+svAdText(a)+'</td><td class="sv-act"><button data-sv="ad-mail" data-ad="'+escapeHtml(a.id)+'" title="Répondre à l’annonce" style="background:#2f6bff;border-color:#2f6bff">✉️</button></td></tr>').join('');
+      + extra.map(a => '<tr class="sv-sub"><td></td><td colspan="6"><b>'+escapeHtml(svPoste(a.poste))+'</b>'+svAdText(a)+'</td><td class="sv-act">'+(svAdState(a)==='close' ? '' : '<button data-sv="ad-mail" data-ad="'+escapeHtml(a.id)+'" title="Répondre à l’annonce" style="background:#2f6bff;border-color:#2f6bff">✉️</button>')+'</td></tr>').join('');
   }).join('');
 }
 function renderSuivi(){
@@ -4394,7 +4456,7 @@ function svAdsToSuivi(){
     const id = 'an-'+a.id, name = svEnt(a);
     if(/^suivi-/.test(a.id) || !name || isEcole(name) || isEcoleOk(a) || !isBacOk(a) || hiddenIds.includes(id) || hiddenIds.includes('sv:'+svKey(name.replace(/\s+–\s+[^–]+$/,'')))) return;
     if(!['repérer','contacter'].includes(getState(a.id).status)) return;
-    if(/^\d{4}-\d{2}-\d{2}/.test(a.echeance||'') && a.echeance < today) return;
+    if(svAdState(a)==='close') return;
     const k = empKey(name);
     if(suivi.some(c => c.id===id || c.ad===a.id || (c.o && near(empKey(c.o),k))) || svFindDup(name,'',a.email)) return;
     const lien = a.lien && a.lien!=='#' ? a.lien : '';
@@ -4737,6 +4799,8 @@ function svOpenMail(o){
   $id('svMailTitle').textContent = o.title; { const c = o.kind==='row' ? svList().find(x=>x.id===o.id) : null, t = o.kind==='group' ? (o.k ? 'r'+o.k : 'spont') : o.it ? svTypeAd(o.it) : c ? svTypeRow(c,o.k) : 'spont', ann = o.k>0 && (o.kind==='group' ? o.ann : !!c && svAnnOf(c)), col = svTypeInfo(ann ? 'annonce' : t)[0], lab = (ann ? 'Suite à annonce · ' : '')+svTypeInfo(t)[1], el = $id('svm-type'); el.textContent = '● '+lab; el.style.cssText = 'color:'+col+';background:'+col+'22;border-left:6px solid '+col+';border-radius:6px;padding:8px 10px;margin-bottom:8px;font-weight:700'; const isAnn = ann || t==='annonce'; if(isAnn){ el.textContent = '📢 RÉPONSE À UNE ANNONCE'+(ann ? ' · '+svTypeInfo(t)[1] : ''); el.style.cssText += ';background:'+col+';color:#fff;font-size:15px'; } $id('svMail').querySelector('.sv-box').style.border = isAnn ? '4px solid '+col : ''; $id('svMailTitle').style.borderBottom = '4px solid '+col; $id('svm-prev').style.borderLeft = '8px solid '+col; } $id('svm-to').value = o.to||''; $id('svm-bcc').value = o.bcc||''; $id('svm-sub').value = o.subject; $id('svm-body').value = svLinks(o.body); svPrev();
   $id('svm-bccw').style.display = o.bcc ? '' : 'none'; $id('svm-note').textContent = (o.note||'') + (o.site ? ' Le bouton « 📎 CV » télécharge '+SV_CV_NAME+' à joindre au formulaire.' : SV_CV_HINT); $id('svm-site').style.display = o.url ? '' : 'none'; $id('svm-site').textContent = o.site ? '🌐 Copier + ouvrir le site' : '🌐 Site'; $id('svMail').classList.toggle('sv-site', !!o.site);
   $id('svMail').classList.add('open');
+  { const m = new Map(allListings().map(a=>[a.id,a])), row = o.kind==='row' ? svList().find(x=>x.id===o.id) : null, a = o.it && !svSpont(o.it) ? o.it : svAdFor(row, m); $id('svm-ad').innerHTML = a ? svAdText(a).replace('<details','<details open') : (row && /annonce\s*«/i.test(row.n||'') ? '<div class="sv-note">📄 '+escapeHtml(row.n)+'</div>' : ''); if(a) svCheckMailAd(o, a); }
+  svFindAdr(o);
 }
 function svMailRow(c,k){
   if(k===null || k===undefined){ alert('Rien à envoyer pour ce statut.'); return; }
@@ -4873,17 +4937,19 @@ function svAdsDeja(){
     const name = svEnt(a), st = getState(a.id);
     if(svSpont(a) || !name || isEcole(name) || isEcoleOk(a) || !isBacOk(a) || hiddenIds.includes(a.id) || hiddenIds.includes('an-'+a.id)) return;
     if(!['repérer','contacter'].includes(st.status) && !(st.sv===st.status && ['envoyee','relance'].includes(st.status))) return;
-    if(/^\d{4}-\d{2}-\d{2}/.test(a.echeance||'') && a.echeance < today) return;
+    if(svAdState(a)==='close') return;
     const c = svPrevRow(a, rows); if(c && !svRepondue(a)) out.push({ a, c });
   });
   return out;
 }
 function svAdsHtml(){   // annonces à traiter : nouvelles entreprises, puis entreprises déjà contactées
   const adMap = new Map(allListings().map(a=>[a.id,a])), l = svList().filter(c => svStage(c)===0 && svAnnOf(c,adMap)), deja = svAdsDeja();
-  const item = (attr, nom, info, btn) => `<div class="sv-item" style="border-left:6px solid #2f6bff"${attr}><div class="sv-it-h"><b>${escapeHtml(nom)}</b> ${svPill('annonce')}</div><div class="sv-line">${escapeHtml(info)}</div><div class="sv-it-a"><button class="btn secondary" style="background:#2f6bff;color:#fff;border-color:#2f6bff" ${btn}>✉️ Préparer</button></div></div>`;
-  const h = l.map(c => item(` data-id="${c.id}"`, c.o, c.e || 'Pas d’e-mail : candidature via le site', 'data-sv="mail"')).join('')
-    + deja.map(({a,c}) => item('', svEnt(a), 'Déjà contactée'+((c.dsp||c.d)?' le '+frD(c.dsp||c.d):'')+' · '+svPoste(a.poste), `data-sv="ad-mail" data-ad="${escapeHtml(a.id)}"`)).join('');
-  return `<div class="sv-panel" style="border:2px solid #2f6bff"><h3>📢 Annonces — mails à envoyer (${l.length+deja.length})</h3><div class="sv-gl">${h || '<p class="sv-line">Aucune annonce en attente d’envoi.</p>'}</div></div>`;
+  const item = (attr, nom, info, btn, a) => ({ a, k:empKey(svOrgName(nom)), nom:svOrgName(nom), html:`<div class="sv-item" style="border-left:6px solid #2f6bff"${attr}><div class="sv-it-h"><b>${escapeHtml(nom)}</b> ${svPill('annonce')}</div><div class="sv-line">${escapeHtml(info)}</div>${a ? svAdText(a) : ''}<div class="sv-it-a"><button class="btn secondary" style="background:#2f6bff;color:#fff;border-color:#2f6bff" ${btn}>✉️ Préparer</button></div></div>` });
+  const items = l.map(c => item(` data-id="${c.id}"`, c.o, c.e || 'Pas d’e-mail : candidature via le site', 'data-sv="mail"', svAdFor(c,adMap))).concat(deja.map(({a,c}) => item('', svEnt(a), 'Déjà contactée'+((c.dsp||c.d)?' le '+frD(c.dsp||c.d):'')+' · '+svPoste(a.poste), `data-sv="ad-mail" data-ad="${escapeHtml(a.id)}"`, a)));
+  const ouverts = items.filter(x => !x.a || svAdState(x.a)!=='close'), closes = items.length - ouverts.length;
+  const g = new Map(); ouverts.forEach(x => g.has(x.k) ? g.get(x.k).push(x) : g.set(x.k,[x]));
+  const h = [...g.values()].map(v => v.length<2 ? v[0].html : '<div class="sv-emp"><b>🏢 '+escapeHtml(v[0].nom)+'</b> · '+v.length+' annonces'+v.map(x=>x.html).join('')+'</div>').join('');
+  return `<div class="sv-panel" style="border:2px solid #2f6bff"><h3>📢 Annonces — mails à envoyer (${ouverts.length})</h3>${closes ? '<p class="sv-line">⛔ '+closes+' offre(s) close(s) écartée(s).</p>' : ''}<div class="sv-gl">${h || '<p class="sv-line">Aucune annonce en attente d’envoi.</p>'}</div></div>`;
 }
 function svGroupsHtml(){
   svGrp = svGroups(); const t = todayISO();
