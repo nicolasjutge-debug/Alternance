@@ -428,6 +428,9 @@
 @supports (height:100dvh){.sv-box{max-height:calc(100dvh - 24px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))}}
 .sv-prev{border:1px solid #888;border-radius:8px;padding:10px 12px;max-height:220px;overflow:auto;background:#fff;color:#111;font-size:14px}
 .sv-note{font-size:12px;opacity:.75;margin-top:6px}.sv-gl{max-height:340px;overflow-y:auto}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}button,input,select,textarea,summary{font-family:inherit}
+.sv-emp,.sv-item .sv-it-h b{font-size:14px}.sv-line,.sv-ad,.sv-ad summary,.sv-item .btn{font-size:13px}
+@media(max-width:700px){.sv-gl{max-height:none}}
 .sv-grp{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--border);flex-wrap:wrap}.sv-grp small{display:block;opacity:.65;font-size:11.5px}
 .sv-max{font-size:12px;font-weight:400;display:flex;gap:6px;align-items:center}.sv-max input{width:62px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:4px}
 #svm-body{min-height:240px}
@@ -3011,7 +3014,7 @@ function allListings(){
               entreprise:it.entreprise, cfa:it.cfa||'',
               lieu:it.lieu||'', niveau:it.niveau||'',
               accessibleBac: bacAuto(it),
-              salaire:it.salaire||'', datePublication:it.datePublication || new Date().toISOString().slice(0,10),
+              salaire:it.salaire||'', datePublication:it.datePublication || new Date().toISOString().slice(0,10), dateDevinee: !it.datePublication,
               echeance:it.echeance||'', debut:it.debut||'',
               email:it.email||null, telephone:it.telephone||null,
               lien:it.lien||'#', lienConsultable: it.lienConsultable===false ? false : true,
@@ -3190,20 +3193,45 @@ function allListings(){
   /* Fraîcheur d'une annonce : 'close', 'ancienne' (plus de 60 j ou lien mort, à vérifier) ou '' */
   function svAdState(a){
     const x = String(a.echeance||''), t = todayISO(), d = String(a.datePublication||'').slice(0,10);
-    if(a.etat==='close' || (/^\d{4}-\d{2}-\d{2}/.test(x) && x.slice(0,10)<t) || /expirée|offre close|candidatures? closes?|pourvue\b|retirée du portail/i.test(x)) return 'close';
+    if(a.etat==='close' || a.lienConsultable===false || (/^\d{4}-\d{2}-\d{2}/.test(x) && x.slice(0,10)<t) || /expirée|offre close|candidatures? closes?|pourvue\b|retirée du portail/i.test(x)) return 'close';
     if(a.etat==='ouverte' && diffDays(t,a.etatLe)<=30) return '';
-    return (a.lienConsultable===false || (d && diffDays(t,d)>60)) ? 'ancienne' : '';
+    return a.dateDevinee || (d && diffDays(t,d)>60) ? 'ancienne' : '';
   }
   function svBadge(a){
-    const s = svAdState(a), d = a.datePublication ? 'publiée le '+frD(String(a.datePublication).slice(0,10)) : 'date inconnue';
-    return '<span style="display:inline-block;font-size:11px;font-weight:700;color:'+(s==='close'?'#e2504f':s?'#e8b339':'#3ddc8c')+'">'+(s==='close'?'⛔ Expirée':s?'⏳ À vérifier':a.etat==='ouverte'?'✅ Toujours ouverte':'✅ Récente')+' · '+d+'</span>';
+    const s = svAdState(a), d = a.dateDevinee ? 'date de publication inconnue' : a.datePublication ? 'publiée le '+frD(String(a.datePublication).slice(0,10)) : 'date inconnue';
+    return '<span style="display:inline-block;font-size:11px;font-weight:700;color:'+(s==='close'?'#e2504f':s?'#e8b339':'#3ddc8c')+'">'+(s==='close'?'⛔ Close ou lien mort':s?'⏳ À vérifier':a.etat==='ouverte'?'✅ Toujours ouverte':'✅ Récente')+' · '+d+(a.lienOk ? ' · lien OK' : '')+'</span>';
+  }
+  /* Candidature spontanée envoyée à l'employeur depuis la publication : aucune lettre à refaire */
+  function svCovered(a){
+    const p = String(a.datePublication||'').slice(0,10), n = svEnt(a);
+    if(!p || !n) return false;
+    const k = svEmpKey(n);
+    return svList().some(c => svEmpKey(c.o)===k && String(c.dsp||(!svAnnOf(c) && c.d)||'').slice(0,10) >= p);
+  }
+  /* Contrôle en amont, une fois par ouverture : lien (404), puis recherche web pour les annonces anciennes */
+  let svCtlDone = false;
+  async function svControlAds(){
+    if(svCtlDone) return; svCtlDone = true;
+    const t = todayISO(), m = new Map(allListings().map(a=>[a.id,a]));
+    const due = [...new Set(svAdsDeja().map(x=>x.a).concat(svList().filter(c=>svStage(c)===0 && svAnnOf(c,m)).map(c=>svAdFor(c,m))))]
+      .filter(a => a && /^https?:/.test(a.lien||'') && a.lienLe!==t).slice(0,15);
+    let web = !!groqApiKey; svReadDown = 0;
+    for(const a of due){
+      try{
+        const v = await svVerifyCand(a.lien), p = v===null ? {} : { lienLe:t, lienOk:v===true };
+        if(v===false) p.lienConsultable = false;
+        applyVerificationResult(a.id, p);
+        if(web && v!==false && !(a.etatLe && diffDays(t,a.etatLe)<=30)) await svCheckAd(a);
+      }catch(e){ console.error(e); web = false; }
+    }
+    if(due.length){ await persistState(); renderAll(); }
   }
   /* Recherche web : l'offre est-elle encore d'actualité ? Sans page source, le verdict reste « inconnu » */
   async function svCheckAd(a){
-    const txt = await callGroqWithSearch('Cette offre d’alternance est-elle encore ouverte aujourd’hui ('+todayISO()+') ? « '+a.poste+' » chez « '+(a.entreprise||a.cfa)+' », publiée le '+(a.datePublication||'?')+(a.lien && a.lien!=='#' ? ', lien : '+a.lien : '')+'. Réponds uniquement en JSON : {"etat":"ouverte"|"close"|"inconnu","source":"URL de la page consultée"}. Sans page source, réponds "inconnu".', null, { light:true });
+    const txt = await callGroqWithSearch('Cette offre d’alternance est-elle encore ouverte aujourd’hui ('+todayISO()+') ? « '+a.poste+' » chez « '+(a.entreprise||a.cfa)+' », publiée le '+(a.datePublication||'?')+(a.lien && a.lien!=='#' ? ', lien : '+a.lien : '')+'. Réponds uniquement en JSON : {"etat":"ouverte"|"close"|"inconnu","publication":"AAAA-MM-JJ lue sur la page, sinon vide","source":"URL de la page consultée"}. Sans page source, réponds "inconnu".', null, { light:true });
     let j = {}; try{ j = JSON.parse((/\{[\s\S]*\}/.exec(txt)||['{}'])[0]); }catch(_){}
     const etat = /^https?:/.test(j.source||'') && ['ouverte','close'].includes(j.etat) ? j.etat : 'inconnu';
-    applyVerificationResult(a.id, { etat, etatLe:todayISO(), _checkedAt:Date.now() });
+    applyVerificationResult(a.id, Object.assign({ etat, etatLe:todayISO(), _checkedAt:Date.now() }, /^https?:/.test(j.source||'') && /^\d{4}-\d\d-\d\d$/.test(j.publication||'') ? { datePublication:j.publication, dateDevinee:false } : {}));
     await persistState(); renderAll();
     return etat;
   }
@@ -4235,14 +4263,22 @@ function svAdText(a){
   const l = (t,v) => v ? '<div><b>'+t+' :</b> '+escapeHtml(String(v))+'</div>' : '';
   return '<div>'+svBadge(a)+'</div><details class="sv-ad"><summary>📄 Texte de l’annonce</summary><b>'+escapeHtml(a.poste||'')+'</b>'+l('Lieu',a.lieu)+l('Niveau',a.niveau)+l('Missions',a.missions)+l('Début',a.debut)+l('Échéance',a.echeance)+(/^https?:/i.test(a.lien||'') ? '<a href="'+escapeHtml(a.lien)+'" target="_blank" rel="noopener">Voir l’annonce en ligne</a>' : '')+'</details>';
 }
+/* Employeur d'un intitulé : « Direction du Numérique – Région Bretagne » et « Région Bretagne – Centre de Services » donnent « Région Bretagne » */
+var SV_EMP = [[/r[ée]gion (de )?bretagne|conseil r[ée]gional de bretagne/i,'Région Bretagne'],[/rennes m[ée]tropole/i,'Rennes Métropole']];
+function svEmpName(n){
+  const s = String(n||''), k = SV_EMP.find(x=>x[0].test(s)); if(k) return k[1];
+  const parts = s.replace(/\([^)]*\)/g,' ').split(/\s+(?:[–—-]|\||\/)\s+/).map(x=>x.trim()).filter(Boolean);
+  return parts.find(x=>!/^(direction|dsi|dsn|service informatique|services? num|p[oô]le (num|informatique)|centre de services|d[ée]partement informatique|division|cellule|[ée]quipe)/i.test(x)) || parts[0] || s;
+}
+function svEmpKey(n){ return empKey(nrm(svEmpName(n)).replace(/\b(de|du|des|la|le|les|d|l)\b/g,' ')); }
 /* Annonce du radar liée à une ligne : par identifiant, sinon par entreprise (et titre noté) */
 var svAdIdx = new WeakMap();
 function svAdFor(c, adMap){
   if(!c) return null;
   const a = [c.ad, ...(c.h||[]).map(h=>h.ai)].map(id=>adMap.get(id)).find(x=>x && !svSpont(x)); if(a) return a;
   let idx = svAdIdx.get(adMap);
-  if(!idx){ idx = new Map(); adMap.forEach(x => { const n = svEnt(x); if(n && !svSpont(x)){ const k = empKey(svOrgName(n)); idx.set(k, [...(idx.get(k)||[]), x]); } }); svAdIdx.set(adMap, idx); }
-  const same = idx.get(empKey(svOrgName(c.o)))||[], t = (String(c.n||'').match(/annonce\s*«\s*([^»]+?)\s*»/i)||[])[1];
+  if(!idx){ idx = new Map(); adMap.forEach(x => { const n = svEnt(x); if(n && !svSpont(x)){ const k = svEmpKey(n); idx.set(k, [...(idx.get(k)||[]), x]); } }); svAdIdx.set(adMap, idx); }
+  const same = idx.get(svEmpKey(c.o))||[], t = (String(c.n||'').match(/annonce\s*«\s*([^»]+?)\s*»/i)||[])[1];
   return same.find(x=>svPoste(x.poste)===t) || same[0] || null;
 }
 /* Ni e-mail ni lien : cherche une adresse publiée (recherche web, page source exigée, domaine vérifié) */
@@ -4265,7 +4301,7 @@ async function svFindAdr(o){
 }
 /* Une entreprise = un bloc : ses candidatures puis ses autres annonces en sous-lignes (affichage seul, données inchangées) */
 function svGrouped(rows, adMap, row){
-  const key = n => empKey(svOrgName(n)), groups = new Map(), others = new Map();
+  const key = svEmpKey, groups = new Map(), others = new Map();
   const adIds = c => [c.ad, ...(c.h||[]).map(h=>h.ai)];
   const push = (m,k,v) => m.has(k) ? m.get(k).push(v) : m.set(k,[v]);
   rows.forEach(c => push(groups, key(c.o)||c.id, c));
@@ -4274,8 +4310,8 @@ function svGrouped(rows, adMap, row){
     const shown = new Set(cs.map(c=>(svAdFor(c,adMap)||{}).id)), extra = (others.get(k)||[]).filter(a=>!shown.has(a.id)), many = cs.length+extra.length>1;
     const subs = cs.map(c => { const a = svAdFor(c, adMap); let h = row(c); if(a) h = h.replace('</td><td class="sv-act">', () => svAdText(a)+'</td><td class="sv-act">'); return many ? h.replace('<tr ', '<tr class="sv-sub" ') : h; }).join('');
     if(!many) return subs;
-    return '<tr class="sv-grow"><td colspan="8">🏢 <b>'+escapeHtml(svOrgName(cs[0].o))+'</b> · '+cs.length+' candidature(s)'+(extra.length ? ' · '+extra.length+' autre(s) annonce(s)' : '')+'</td></tr>'+subs
-      + extra.map(a => '<tr class="sv-sub"><td></td><td colspan="6"><b>'+escapeHtml(svPoste(a.poste))+'</b>'+svAdText(a)+'</td><td class="sv-act">'+(svAdState(a)==='close' ? '' : '<button data-sv="ad-mail" data-ad="'+escapeHtml(a.id)+'" title="Répondre à l’annonce" style="background:#2f6bff;border-color:#2f6bff">✉️</button>')+'</td></tr>').join('');
+    return '<tr class="sv-grow"><td colspan="8">🏢 <b>'+escapeHtml(svEmpName(cs[0].o))+'</b> · '+cs.length+' candidature(s)'+(extra.length ? ' · '+extra.length+' autre(s) annonce(s)' : '')+'</td></tr>'+subs
+      + extra.map(a => '<tr class="sv-sub"><td></td><td colspan="6"><b>'+escapeHtml(svPoste(a.poste))+'</b>'+svAdText(a)+'</td><td class="sv-act">'+(svAdState(a)==='close' || svCovered(a) ? '' : '<button data-sv="ad-mail" data-ad="'+escapeHtml(a.id)+'" title="Répondre à l’annonce" style="background:#2f6bff;border-color:#2f6bff">✉️</button>')+'</td></tr>').join('');
   }).join('');
 }
 function renderSuivi(){
@@ -4456,7 +4492,7 @@ function svAdsToSuivi(){
     const id = 'an-'+a.id, name = svEnt(a);
     if(/^suivi-/.test(a.id) || !name || isEcole(name) || isEcoleOk(a) || !isBacOk(a) || hiddenIds.includes(id) || hiddenIds.includes('sv:'+svKey(name.replace(/\s+–\s+[^–]+$/,'')))) return;
     if(!['repérer','contacter'].includes(getState(a.id).status)) return;
-    if(svAdState(a)==='close') return;
+    if(svAdState(a)==='close' || svCovered(a)) return;
     const k = empKey(name);
     if(suivi.some(c => c.id===id || c.ad===a.id || (c.o && near(empKey(c.o),k))) || svFindDup(name,'',a.email)) return;
     const lien = a.lien && a.lien!=='#' ? a.lien : '';
@@ -4937,19 +4973,20 @@ function svAdsDeja(){
     const name = svEnt(a), st = getState(a.id);
     if(svSpont(a) || !name || isEcole(name) || isEcoleOk(a) || !isBacOk(a) || hiddenIds.includes(a.id) || hiddenIds.includes('an-'+a.id)) return;
     if(!['repérer','contacter'].includes(st.status) && !(st.sv===st.status && ['envoyee','relance'].includes(st.status))) return;
-    if(svAdState(a)==='close') return;
+    if(svAdState(a)==='close' || svCovered(a)) return;
     const c = svPrevRow(a, rows); if(c && !svRepondue(a)) out.push({ a, c });
   });
   return out;
 }
 function svAdsHtml(){   // annonces à traiter : nouvelles entreprises, puis entreprises déjà contactées
+  setTimeout(svControlAds, 300);
   const adMap = new Map(allListings().map(a=>[a.id,a])), l = svList().filter(c => svStage(c)===0 && svAnnOf(c,adMap)), deja = svAdsDeja();
-  const item = (attr, nom, info, btn, a) => ({ a, k:empKey(svOrgName(nom)), nom:svOrgName(nom), html:`<div class="sv-item" style="border-left:6px solid #2f6bff"${attr}><div class="sv-it-h"><b>${escapeHtml(nom)}</b> ${svPill('annonce')}</div><div class="sv-line">${escapeHtml(info)}</div>${a ? svAdText(a) : ''}<div class="sv-it-a"><button class="btn secondary" style="background:#2f6bff;color:#fff;border-color:#2f6bff" ${btn}>✉️ Préparer</button></div></div>` });
+  const item = (attr, nom, info, btn, a) => ({ a, k:svEmpKey(nom), nom:svEmpName(nom), html:`<div class="sv-item" style="border-left:6px solid #2f6bff"${attr}><div class="sv-it-h"><b>${escapeHtml(nom)}</b> ${svPill('annonce')}</div><div class="sv-line">${escapeHtml(info)}</div>${a ? svAdText(a) : ''}<div class="sv-it-a"><button class="btn secondary" style="background:#2f6bff;color:#fff;border-color:#2f6bff" ${btn}>✉️ Préparer</button></div></div>` });
   const items = l.map(c => item(` data-id="${c.id}"`, c.o, c.e || 'Pas d’e-mail : candidature via le site', 'data-sv="mail"', svAdFor(c,adMap))).concat(deja.map(({a,c}) => item('', svEnt(a), 'Déjà contactée'+((c.dsp||c.d)?' le '+frD(c.dsp||c.d):'')+' · '+svPoste(a.poste), `data-sv="ad-mail" data-ad="${escapeHtml(a.id)}"`, a)));
-  const ouverts = items.filter(x => !x.a || svAdState(x.a)!=='close'), closes = items.length - ouverts.length;
+  const ouverts = items.filter(x => !x.a || (svAdState(x.a)!=='close' && !svCovered(x.a))), closes = items.length - ouverts.length;
   const g = new Map(); ouverts.forEach(x => g.has(x.k) ? g.get(x.k).push(x) : g.set(x.k,[x]));
-  const h = [...g.values()].map(v => v.length<2 ? v[0].html : '<div class="sv-emp"><b>🏢 '+escapeHtml(v[0].nom)+'</b> · '+v.length+' annonces'+v.map(x=>x.html).join('')+'</div>').join('');
-  return `<div class="sv-panel" style="border:2px solid #2f6bff"><h3>📢 Annonces — mails à envoyer (${ouverts.length})</h3>${closes ? '<p class="sv-line">⛔ '+closes+' offre(s) close(s) écartée(s).</p>' : ''}<div class="sv-gl">${h || '<p class="sv-line">Aucune annonce en attente d’envoi.</p>'}</div></div>`;
+  const h = [...g.values()].map(v => '<div class="sv-emp"><b>🏢 '+escapeHtml(v[0].nom)+'</b> · '+v.length+' annonce'+(v.length>1?'s':'')+v.map(x=>x.html).join('')+'</div>').join('');
+  return `<div class="sv-panel" style="border:2px solid #2f6bff"><h3>📢 Annonces — mails à envoyer (${ouverts.length})</h3>${closes ? '<p class="sv-line">⛔ '+closes+' annonce(s) écartée(s) : close, lien mort ou candidature spontanée déjà envoyée depuis sa publication.</p>' : ''}<div class="sv-gl">${h || '<p class="sv-line">Aucune annonce en attente d’envoi.</p>'}</div></div>`;
 }
 function svGroupsHtml(){
   svGrp = svGroups(); const t = todayISO();
