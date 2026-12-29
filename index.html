@@ -402,6 +402,7 @@
 .sv-table .sv-grow td{background:var(--surface-2);border-top:2px solid var(--cyan);font-size:13px}
 .sv-sub td:first-child{border-left:4px solid var(--cyan)}.sv-sub td:nth-child(2)::before{content:'↳ ';color:var(--cyan)}
 .sv-ad{margin-top:4px;line-height:1.45}.sv-ad summary{cursor:pointer;color:var(--cyan)}
+.sv-gsel{flex-basis:100%}.sv-gsel summary{cursor:pointer;color:var(--cyan);padding:4px 0}.sv-gsel label{display:flex;gap:10px;align-items:center;padding:7px 0}.sv-gsel input{width:20px;height:20px;flex:none}
 .sv-emp{border:1px solid var(--border);border-radius:10px;padding:8px;margin:8px 0}.sv-emp .sv-item{margin:8px 0 0 12px}
 .sv-table select{background:transparent;color:var(--c);border:1px solid var(--c);border-radius:6px;padding:3px 4px;font:600 11.5px var(--sans)}
 .sv-act button,.sv-it-a button{cursor:pointer}.sv-act button{background:none;border:0;font-size:15px}
@@ -435,7 +436,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}button,input,select,tex
 .sv-max{font-size:12px;font-weight:400;display:flex;gap:6px;align-items:center}.sv-max input{width:62px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:4px}
 #svm-body{min-height:240px}
 .sv-empty{position:sticky;top:0;z-index:300;background:#2a1d0a;border-bottom:1px solid var(--amber);color:var(--text);padding:10px 12px;font-size:13px;line-height:1.55}.sv-empty .btn{margin:4px 4px 0 0}
-.scan-verrou{opacity:.45;filter:grayscale(1)}.scan-verrou::after{content:" ✅ fait"}
+.scan-verrou{opacity:.45;filter:grayscale(1);pointer-events:none}.scan-verrou::after{content:" ✅ fait"}
 </style>
 </head>
 <body>
@@ -699,7 +700,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}button,input,select,tex
   </div>
 </div>
 
-<div class="sv-ov" id="svPop"><div class="sv-box"><h2>🔔 Relances à faire (<span id="svPopN">0</span>)</h2><div class="sv-body" id="svPopList"></div><div class="sv-foot"><button class="btn ghost" id="svPopLater" type="button">Plus tard aujourd’hui</button><button class="btn primary" id="svPopClose" type="button">Fermer</button></div></div></div>
+<div class="sv-ov" id="svPop"><div class="sv-box"><h2>🔔 Relances à faire (<span id="svPopN">0</span>)</h2><div class="sv-body" id="svPopList"></div><div class="sv-foot"><button class="btn secondary sv-selbtn" data-sv="delay-sel" type="button" disabled>📅 Décaler la sélection (0)</button><button class="btn ghost" id="svPopLater" type="button">Plus tard aujourd’hui</button><button class="btn primary" id="svPopClose" type="button">Fermer</button></div></div></div>
 <div class="sv-ov" id="svAdr"><div class="sv-box"><h2>🔎 Adresses e-mail invalides</h2><div class="sv-body"><p class="sv-line" style="font-size:12.5px;opacity:.85;margin:0 0 8px">Traite uniquement les candidatures dont le statut est « ADRESSE INVALIDE » : l’adresse est contrôlée (syntaxe et domaine), puis une adresse réellement publiée par l’organisme est recherchée sur le web et contrôlée à son tour, jusqu’à obtenir une adresse valide (4 essais par organisme, 3 passages). Une adresse corrigée passe en « À RENVOYER ». Toutes les autres candidatures (envoyées, à l’étude, à renvoyer…) ne sont ni contrôlées ni modifiées. Seule l’existence du domaine est vérifiable ici : l’existence de la boîte ne se voit qu’à l’envoi (retour « 550 ») — remettez alors la candidature en « ADRESSE INVALIDE » pour relancer la recherche.</p><div class="adr-prog" id="svAdrProg"></div><div class="adr-log" id="svAdrLog"></div></div><div class="sv-foot"><button class="btn ghost" id="svAdrClose" type="button">Fermer</button><button class="btn ghost" id="svAdrStopBtn" type="button" style="display:none">⏹ Arrêter</button><button class="btn primary" id="svAdrGo" type="button" disabled>▶ Rechercher et corriger</button></div></div></div>
 <div class="sv-ov" id="svEd"><div class="sv-box"><h2 id="svEdTitle">Candidature</h2><div class="sv-body"><label class="sv-fld">Organisme<input id="sv-o"></label><label class="sv-fld">Adresse e-mail<input id="sv-e" type="email"></label><label class="sv-fld" style="display:flex;align-items:center;gap:8px"><input id="sv-site" type="checkbox" style="width:auto"> Candidature faite sur le site / hors e-mail (pas de relance automatique)</label><label class="sv-fld">Statut<select id="sv-s"></select></label><label class="sv-fld">Date d’envoi<input id="sv-d" type="date"></label><label class="sv-fld">Relancer le (pop-up de rappel)<input id="sv-rl" type="date"></label><label class="sv-fld">Action / info<textarea id="sv-n" rows="3"></textarea></label></div><div class="sv-foot"><button class="btn ghost" id="svEdCancel" type="button">Annuler</button><button class="btn primary" id="svEdSave" type="button">Enregistrer</button></div></div></div>
 <div class="sv-ov" id="svMail"><div class="sv-box"><h2 id="svMailTitle">Message</h2><div class="sv-body"><div id="svm-type"></div><div id="svm-ad"></div><div class="sv-from">De : <b>Simon JUTGÉ</b> &lt;simon.jutge@free.fr&gt;</div><label class="sv-fld">À<input id="svm-to"></label><label class="sv-fld" id="svm-bccw">Cci (copie cachée)<textarea id="svm-bcc" rows="3"></textarea></label><label class="sv-fld">Objet<input id="svm-sub"></label><label class="sv-fld">Message<textarea id="svm-body" rows="14"></textarea></label><div class="sv-note">Aperçu (lien cliquable). « Ouvrir ma messagerie » ouvre le mail tout prêt ; « Mail + lien bleu » copie le message et ouvre Mail sans texte : collez-le pour garder le lien bleu.</div><div id="svm-prev" class="sv-prev"></div><div class="sv-note" id="svm-note"></div></div><div class="sv-foot"><button class="btn ghost" data-sv="m-close" type="button">Fermer</button><button class="btn ghost" data-sv="m-copy" type="button">📋 Copier</button><button class="btn ghost" data-sv="m-eml" type="button">⬇ Brouillon .eml</button><button class="btn ghost" data-sv="m-cv" type="button">📎 CV</button><button class="btn ghost" id="svm-site" data-sv="m-site" type="button">🌐 Site</button><button class="btn secondary" id="svm-open" data-sv="m-open" type="button">✉️ Ouvrir ma messagerie</button><button class="btn ghost" data-sv="m-open2" type="button">✉️ Mail + lien bleu</button><button class="btn primary" id="svm-sent" data-sv="m-sent" type="button">✅ Marquer envoyé</button></div></div></div>
@@ -3948,9 +3949,10 @@ Réponds uniquement en JSON, tableau d'objets avec EXACTEMENT les clés : id (re
 
     /* Tour de rôle : un scan manuel réussi reste bloqué tant que les deux autres ne sont pas faits (veille silencieuse non concernée) */
 const TOUR = { targeted:['scanNowBtn','Ciblé'], wide:['scanWideBtn','Élargi'], ent:['scanEmployersBtn','Entreprises'] };
-function tourLu(){ try{ return JSON.parse(localStorage.getItem('sio_scan_tour')||'[]').filter(k=>TOUR[k]); }catch(e){ return []; } }
+function tourLu(){ try{ const v = JSON.parse(localStorage.getItem('sio_scan_tour')||'{}'); const f = v.d===todayISO() ? v.f.filter(k=>TOUR[k]) : []; return f.length < Object.keys(TOUR).length ? f : []; }catch(e){ return []; } }
 function tourAfficher(){ const f = tourLu(); Object.keys(TOUR).forEach(k=>{ const b = document.getElementById(TOUR[k][0]); if(b){ b.classList.toggle('scan-verrou', f.includes(k)); b.setAttribute('aria-disabled', f.includes(k)); } }); }
-function tourValider(k){ let f = tourLu(); if(!f.includes(k)) f.push(k); if(f.length >= Object.keys(TOUR).length){ f = []; svToast('🔓 Les 3 scans sont faits : nouveau tour'); } try{ localStorage.setItem('sio_scan_tour', JSON.stringify(f)); }catch(e){} tourAfficher(); }
+function tourValider(k){ const f = tourLu(); if(!f.includes(k)) f.push(k); try{ localStorage.setItem('sio_scan_tour', JSON.stringify({d:todayISO(), f})); }catch(e){} tourAfficher(); }
+document.addEventListener('visibilitychange', ()=>tourAfficher());
 function tourLancer(k, lancer){ const f = tourLu(); if(f.includes(k)){ const st = document.getElementById('scanStatus'); st.className = 'scan-status err'; st.textContent = '🔒 Scan '+TOUR[k][1]+' déjà fait. Lancez d’abord : '+Object.keys(TOUR).filter(x=>!f.includes(x)).map(x=>TOUR[x][1]).join(' et ')+'.'; return; } if(k==='ent') window.tourEnt = true; lancer(); }
 tourAfficher();
 document.getElementById('scanNowBtn').addEventListener('click', ()=>tourLancer('targeted', ()=>scanLive('targeted')));
@@ -4243,7 +4245,7 @@ function svRelances(c){
 function svPending(c){ if(!c.d || !svRelOn(c) || !(SV_ACTIF.includes(c.s) || c.s==='À RELANCER')) return []; return [1,2,3].filter(k=>!c['r'+k]).map(k=>({k, due:c['d'+k]||addDays(c.d,SV_J[k-1])})); }
 /* Décalage : uniquement la ou les entreprises choisies */
 const svSel = new Set();
-function svSelMaj(){ const b = $id('svSelBtn'); if(b){ b.textContent = '📅 Décaler la sélection ('+svSel.size+')'; b.disabled = !svSel.size; } }
+function svSelMaj(){ document.querySelectorAll('#svSelBtn,.sv-selbtn').forEach(b=>{ b.textContent = '📅 Décaler la sélection ('+svSel.size+')'; b.disabled = !svSel.size; }); }
 document.addEventListener('change', e => { const b = e.target; if(b.classList && b.classList.contains('sv-sel')){ b.checked ? svSel.add(b.value) : svSel.delete(b.value); svSelMaj(); } });
 function svProchaine(c){ const t = todayISO(), p = svPending(c), due = p.filter(r=>r.due<=t); return due.length ? due[due.length-1] : p[0]; }
 function svDelay(ids){
@@ -4365,7 +4367,7 @@ function renderSuivi(){
   $id('viewSuivi').innerHTML = `
   <div class="sv-kpis">${kpi.map(k=>`<div class="sv-kpi" style="--c:${k[2]}"><b>${k[1]}</b><span>${k[0]}</span></div>`).join('')}</div>
   <div class="sv-panel"><h3>Répartition par statut</h3>${SV_STATUTS.filter(s=>cnt[s]).map(s=>`<div class="sv-bar"><span>${s}</span><i style="--w:${tot?100*cnt[s]/tot:0}%;--c:${SV_COL[s]}"></i><em>${cnt[s]}</em></div>`).join('')}</div>
-  <div class="sv-panel"><h3>🔔 Relances à faire (${due.length}) <button class="btn secondary" data-sv="popup">Ouvrir le pop-up</button></h3>${due.length?due.slice(0,5).map(x=>`<div class="sv-line"><b>${escapeHtml(x.c.o)}</b> — R${x.r.k} (J+${SV_J[x.r.k-1]}) ${x.r.late>0?'en retard de '+x.r.late+' j':'à faire aujourd’hui'}</div>`).join('')+(due.length>5?`<div class="sv-line">… et ${due.length-5} autres</div>`:''):'<div class="sv-line">Rien à relancer aujourd’hui 🎉</div>'}
+  <div class="sv-panel"><h3>🔔 Relances à faire (${due.length}) <button class="btn secondary" data-sv="popup">Ouvrir le pop-up</button></h3>${due.length?due.slice(0,5).map(x=>`<div class="sv-line"><b>${escapeHtml(x.c.o)}</b> — ${x.r.due?frD(x.r.due)+' · ':''}${x.r.late>0?'en retard de '+x.r.late+' j':'à faire aujourd’hui'}</div>`).join('')+(due.length>5?`<div class="sv-line">… et ${due.length-5} autres</div>`:''):'<div class="sv-line">Rien à relancer aujourd’hui 🎉</div>'}
   ${rep.length?`<div class="sv-line sv-warn">📅 Reprise de contact due : ${rep.map(c=>escapeHtml(c.o)).join(', ')}</div>`:''}</div>
   ${svAnnHtml(adMap)}
   ${grpHtml}
@@ -4388,10 +4390,10 @@ function setView(v){
 function svPopup(force){
   const due = svDue(); if(!due.length && !force) return;
   $id('svPopN').textContent = due.length;
-  $id('svPopList').innerHTML = due.length ? svLegend()+due.map(({c,r}) => { const t = 'r'+(r.manual ? (svStage(c)||1) : r.k); const a = svAnnOf(c); return `<div class="sv-item" style="border-left:6px solid ${svTypeInfo(a?'annonce':t)[0]}" data-id="${c.id}" data-k="${r.k}"${r.manual?' data-man="1"':''}><div class="sv-it-h"><span><b>${escapeHtml(c.o)}</b> ${a?svPill('annonce'):''}${svPill(t)}</span><span class="sv-chip ${r.late>14?'late':''}">${r.manual?'🔔 Relance demandée':'R'+r.k+' · J+'+SV_J[r.k-1]} · ${r.late>0?'+'+r.late+' j':'aujourd’hui'}</span></div>
+  $id('svPopList').innerHTML = due.length ? svLegend()+due.map(({c,r}) => { const t = 'r'+(r.manual ? (svStage(c)||1) : r.k); const a = svAnnOf(c); return `<div class="sv-item" style="border-left:6px solid ${svTypeInfo(a?'annonce':t)[0]}" data-id="${c.id}" data-k="${r.k}"${r.manual?' data-man="1"':''}><div class="sv-it-h"><span>${svPending(c).length?`<input type="checkbox" class="sv-sel" aria-label="Sélectionner" value="${c.id}"${svSel.has(String(c.id))?' checked':''}> `:''}<b>${escapeHtml(c.o)}</b> ${a?svPill('annonce'):''}${svPill(t)}</span><span class="sv-chip ${r.late>14?'late':''}">${r.manual?'🔔 Relance demandée':'R'+r.k+' · J+'+SV_J[r.k-1]} · ${r.late>0?'+'+r.late+' j':'aujourd’hui'}</span></div>
     <div class="sv-it-s">${escapeHtml(c.e||'pas d’e-mail — via le site')}${c.d?' · envoyée le '+frD(c.d):''}${r.manual&&c.rl?' · relance prévue le '+frD(c.rl):''}</div>
     <div class="sv-it-a"><button class="btn secondary" data-sv="mail">✉️ Préparer</button><button class="btn primary" data-sv="done">✅ Fait</button><button class="btn ghost" data-sv="snooze">🕒 +7 j</button>${svPending(c).length?'<button class="btn ghost" data-sv="delay">📅 Décaler</button>':''}<button class="btn ghost" data-sv="off" title="Hors cible : plus de relance, jamais reproposée par le scan">🚫</button></div></div>`; }).join('') : '<p class="sv-line">Aucune relance à faire 🎉</p>';
-  $id('svPop').classList.add('open');
+  svSelMaj(); $id('svPop').classList.add('open');
 }
 const svClose = () => $id('svPop').classList.remove('open');
 function svMail(c,k){ const m = k===0 ? SV_FIRST : SV_MAILS[k-1]; return { s:m.subject, b:m.body }; }
@@ -4892,7 +4894,7 @@ function svMailRow(c,k){
 function svMailGroup(i){
   const g = svGrp[i]; if(!g) return; const m = g.k ? svRelText(g.k, g.ann) : svText(0);
   svOpenMail({ kind:'group', ids:g.items.map(x=>x.id), k:g.k, ann:g.ann, to:SV_ME.mail, bcc:g.items.map(x=>x.e).join(', '), subject:m.subject, body:m.body,
-    title:'👥 '+(g.k===0?'Envoi initial':'Relance '+g.k)+' — '+g.items.length+' destinataires en Cci',
+    title:'👥 '+(g.k===0?'Envoi initial':'Relance du '+frD(g.due))+' — '+g.items.length+' destinataires en Cci',
     note:'Destinataires en copie cachée : ils ne voient pas les autres adresses. Si votre messagerie tronque le lien, utilisez « Copier » puis collez dans le webmail.' });
 }
 /* Mail personnalisé d'après l'annonce */
@@ -4988,7 +4990,7 @@ function svGroups(){
     const ann = k>0 && svAnnOf(c,adMap), key = k+'|'+due+'|'+(ann?1:0); if(!map.has(key)) map.set(key,{k,due,ann,items:[]}); map.get(key).items.push(c);
   });
   const out = [];
-  [...map.values()].sort((a,b)=>a.k-b.k || a.due.localeCompare(b.due)).forEach(g => {
+  [...map.values()].sort((a,b)=>(a.k?1:0)-(b.k?1:0) || String(a.due).localeCompare(String(b.due)) || a.k-b.k).forEach(g => {
     const items = g.items.filter(c=>{ const m = c.e.trim().toLowerCase(); return !seen.has(g.k+m) && seen.add(g.k+m); }), n = Math.ceil(items.length/svMax);
     for(let i=0;i<n;i++) out.push({ k:g.k, due:g.due, ann:g.ann, part:n>1 ? (i+1)+'/'+n : '', items:items.slice(i*svMax,(i+1)*svMax) });
   });
@@ -5032,9 +5034,18 @@ function svAdsHtml(){   // annonces à traiter : nouvelles entreprises, puis ent
   const h = [...g.values()].map(v => '<div class="sv-emp"><b>🏢 '+escapeHtml(v[0].nom)+'</b> · '+v.length+' annonce'+(v.length>1?'s':'')+v.map(x=>x.html).join('')+'</div>').join('');
   return `<div class="sv-panel" style="border:2px solid #2f6bff"><h3>📢 Annonces — mails à envoyer (${ouverts.length})</h3>${closes ? '<p class="sv-line">⛔ '+closes+' annonce(s) écartée(s) : close, lien mort ou candidature spontanée déjà envoyée depuis sa publication.</p>' : ''}<div class="sv-gl">${h || '<p class="sv-line">Aucune annonce en attente d’envoi.</p>'}</div></div>`;
 }
+/* Relances groupées : cocher, entreprise par entreprise, celles dont la relance est à décaler */
+var svGrpOpen = new Set();
+document.addEventListener('toggle', e => { const d = e.target; if(d.classList && d.classList.contains('sv-gsel')) d.open ? svGrpOpen.add(d.dataset.key) : svGrpOpen.delete(d.dataset.key); }, true);
+function svGrpSel(g){
+  const key = [g.k,g.due,g.ann?1:0,g.part].join('|');
+  return '<details class="sv-gsel" data-key="'+key+'"'+(svGrpOpen.has(key)?' open':'')+'><summary>☑️ Choisir des entreprises à décaler</summary>'
+    + g.items.map(c => '<label><input type="checkbox" class="sv-sel" value="'+escapeHtml(String(c.id))+'"'+(svSel.has(String(c.id))?' checked':'')+'> '+escapeHtml(c.o)+'</label>').join('')
+    + '<button class="btn secondary sv-selbtn" type="button" data-sv="delay-sel"'+(svSel.size?'':' disabled')+'>📅 Décaler la sélection ('+svSel.size+')</button></details>';
+}
 function svGroupsHtml(){
   svGrp = svGroups(); const t = todayISO();
-  return `<div class="sv-panel"><h3>👥 Envois groupés — copie cachée <label class="sv-max">max / mail <input type="number" id="svMax" min="2" max="50" value="${svMax}"></label></h3><div class="sv-gl">`+(svGrp.length ? svGrp.map((g,i)=>`<div class="sv-grp"><div>${g.ann?svPill('annonce'):''}${svPill(g.k?'r'+g.k:'spont')} <b>${g.k===0?'Envoi initial / à renvoyer':'Relance '+g.k+' (J+'+SV_J[g.k-1]+')'}</b> · ${g.k===0?'à envoyer':(g.due<=t?'échue le ':'prévue le ')+frD(g.due)}${g.part?' · lot '+g.part:''} <span class="sv-chip">${g.items.length} dest.</span><small>${g.items.slice(0,4).map(x=>escapeHtml(x.o)).join(', ')}${g.items.length>4?'…':''}</small></div><button class="btn secondary" data-sv="g-open" data-g="${i}">✉️ Préparer</button></div>`).join('') : '<div class="sv-line">Aucun groupe à envoyer pour le moment.</div>')+'</div></div>';
+  return `<div class="sv-panel"><h3>👥 Envois groupés — copie cachée <label class="sv-max">max / mail <input type="number" id="svMax" min="2" max="50" value="${svMax}"></label></h3><div class="sv-gl">`+(svGrp.length ? svGrp.map((g,i)=>`<div class="sv-grp"><div>${g.ann?svPill('annonce'):''}${svPill(g.k?'r'+g.k:'spont')} <b>${g.k===0?'Envoi initial / à renvoyer':'📅 '+frD(g.due)}</b> · ${g.k===0?'à envoyer':(g.due<=t?'à relancer':'à venir')+' · rappel n° '+g.k}${g.part?' · lot '+g.part:''} <span class="sv-chip">${g.items.length} dest.</span><small>${g.items.slice(0,4).map(x=>escapeHtml(x.o)).join(', ')}${g.items.length>4?'…':''}</small></div><button class="btn secondary" data-sv="g-open" data-g="${i}">✉️ Préparer</button>${g.k ? svGrpSel(g) : ''}</div>`).join('') : '<div class="sv-line">Aucun groupe à envoyer pour le moment.</div>')+'</div></div>';
 }
 
 /* ---------- Adresses e-mail invalides : seules les candidatures marquées « ADRESSE INVALIDE » sont traitées (contrôle syntaxe + domaine MX, puis recherche web jusqu'à obtenir une adresse valide) ; toutes les autres adresses, anciennes comprises, ne sont ni contrôlées ni modifiées ---------- */
