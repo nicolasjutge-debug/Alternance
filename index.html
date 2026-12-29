@@ -435,6 +435,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}button,input,select,tex
 .sv-max{font-size:12px;font-weight:400;display:flex;gap:6px;align-items:center}.sv-max input{width:62px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:4px}
 #svm-body{min-height:240px}
 .sv-empty{position:sticky;top:0;z-index:300;background:#2a1d0a;border-bottom:1px solid var(--amber);color:var(--text);padding:10px 12px;font-size:13px;line-height:1.55}.sv-empty .btn{margin:4px 4px 0 0}
+.scan-verrou{opacity:.45;filter:grayscale(1)}.scan-verrou::after{content:" ✅ fait"}
 </style>
 </head>
 <body>
@@ -2862,6 +2863,7 @@ function allListings(){
     svEntCycleSet(null); svEntResume=false; svEntResumeCount=0; try{ localStorage.setItem('sio_scan_ent_auto_last', today); }catch(e){}
     statusEl.className='scan-status '+(anomaly ? 'err' : 'ok'); statusEl.textContent=msg;
     svEntScanOk = true;
+    if(!anomaly && (!auto || window.tourEnt)){ window.tourEnt = false; tourValider('ent'); }
     if(auto && st.added) svToast('🏢 Veille automatique : '+st.added+' entreprise(s) ajoutée(s) au suivi');
   }
 
@@ -3144,7 +3146,8 @@ function allListings(){
       const autoDoneTxt = (isAuto && succeededGroups >= fullGroups.length) ? ` Scan complet ${succeededGroups}/${fullGroups.length} après reprise automatique.` : '';
       // Sources abandonnées pour ce cycle (échecs répétés) : le scan peut ainsi se terminer, mais on le dit clairement.
       const skippedList = [...new Set([...skippedUnits].filter(k=>fullGroups.some(g=>k.startsWith(g.label+'|'))).map(k=>{ const i = k.indexOf('|'); return k.slice(i+1)==='*' ? k.slice(0,i) : k.slice(i+1); }))];
-      const skipTxt = skippedList.length ? ` ⚠️ ${skippedList.length>1 ? skippedList.length+' sources ignorées' : '1 source ignorée'} après échecs répétés (${skippedList.join(', ')}) — ${skippedList.length>1?'retentées':'retentée'} au prochain scan.` : '';
+      if(!willAutoResume && succeededGroups > 0 && (succeededGroups >= fullGroups.length || skippedList.length)) tourValider(mode);
+    const skipTxt = skippedList.length ? ` ⚠️ ${skippedList.length>1 ? skippedList.length+' sources ignorées' : '1 source ignorée'} après échecs répétés (${skippedList.join(', ')}) — ${skippedList.length>1?'retentées':'retentée'} au prochain scan.` : '';
 
       if(cumulativeAdded > 0){
         statusEl.className = 'scan-status ok';
@@ -3943,9 +3946,16 @@ Réponds uniquement en JSON, tableau d'objets avec EXACTEMENT les clés : id (re
     });
     document.getElementById('newPartnerOverlay').addEventListener('click', e=>{ if(e.target.id==='newPartnerOverlay'){ document.getElementById('newPartnerOverlay').classList.remove('open'); _pendingCfas=[]; _pendingEmps=[]; } });
 
-    document.getElementById('scanNowBtn').addEventListener('click', ()=>scanLive('targeted'));
-    document.getElementById('scanWideBtn').addEventListener('click', ()=>scanLive('wide'));
-    document.getElementById('scanEmployersBtn').addEventListener('click', scanPotentialEmployers);
+    /* Tour de rôle : un scan manuel réussi reste bloqué tant que les deux autres ne sont pas faits (veille silencieuse non concernée) */
+const TOUR = { targeted:['scanNowBtn','Ciblé'], wide:['scanWideBtn','Élargi'], ent:['scanEmployersBtn','Entreprises'] };
+function tourLu(){ try{ return JSON.parse(localStorage.getItem('sio_scan_tour')||'[]').filter(k=>TOUR[k]); }catch(e){ return []; } }
+function tourAfficher(){ const f = tourLu(); Object.keys(TOUR).forEach(k=>{ const b = document.getElementById(TOUR[k][0]); if(b){ b.classList.toggle('scan-verrou', f.includes(k)); b.setAttribute('aria-disabled', f.includes(k)); } }); }
+function tourValider(k){ let f = tourLu(); if(!f.includes(k)) f.push(k); if(f.length >= Object.keys(TOUR).length){ f = []; svToast('🔓 Les 3 scans sont faits : nouveau tour'); } try{ localStorage.setItem('sio_scan_tour', JSON.stringify(f)); }catch(e){} tourAfficher(); }
+function tourLancer(k, lancer){ const f = tourLu(); if(f.includes(k)){ const st = document.getElementById('scanStatus'); st.className = 'scan-status err'; st.textContent = '🔒 Scan '+TOUR[k][1]+' déjà fait. Lancez d’abord : '+Object.keys(TOUR).filter(x=>!f.includes(x)).map(x=>TOUR[x][1]).join(' et ')+'.'; return; } if(k==='ent') window.tourEnt = true; lancer(); }
+tourAfficher();
+document.getElementById('scanNowBtn').addEventListener('click', ()=>tourLancer('targeted', ()=>scanLive('targeted')));
+    document.getElementById('scanWideBtn').addEventListener('click', ()=>tourLancer('wide', ()=>scanLive('wide')));
+    document.getElementById('scanEmployersBtn').addEventListener('click', ()=>tourLancer('ent', ()=>scanPotentialEmployers()));
     document.getElementById('verifyBtn').addEventListener('click', verifySavedListings);
     document.getElementById('scanAutoCancelBtn').addEventListener('click', cancelAutoResume);
     document.getElementById('exportBtn').addEventListener('click', exportCsv);
