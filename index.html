@@ -4331,6 +4331,7 @@ function renderSuivi(){
   <div class="sv-panel"><h3>Répartition par statut</h3>${SV_STATUTS.filter(s=>cnt[s]).map(s=>`<div class="sv-bar"><span>${s}</span><i style="--w:${tot?100*cnt[s]/tot:0}%;--c:${SV_COL[s]}"></i><em>${cnt[s]}</em></div>`).join('')}</div>
   <div class="sv-panel"><h3>🔔 Relances à faire (${due.length}) <button class="btn secondary" data-sv="popup">Ouvrir le pop-up</button></h3>${due.length?due.slice(0,5).map(x=>`<div class="sv-line"><b>${escapeHtml(x.c.o)}</b> — R${x.r.k} (J+${SV_J[x.r.k-1]}) ${x.r.late>0?'en retard de '+x.r.late+' j':'à faire aujourd’hui'}</div>`).join('')+(due.length>5?`<div class="sv-line">… et ${due.length-5} autres</div>`:''):'<div class="sv-line">Rien à relancer aujourd’hui 🎉</div>'}
   ${rep.length?`<div class="sv-line sv-warn">📅 Reprise de contact due : ${rep.map(c=>escapeHtml(c.o)).join(', ')}</div>`:''}</div>
+  ${svAnnHtml(adMap)}
   ${grpHtml}
   <div class="sv-panel"><h3>À venir (30 jours)</h3>${up.length?up.map(u=>`<div class="sv-line">${frD(u.date)} · <b>${escapeHtml(u.c.o)}</b> — ${u.txt}</div>`).join(''):'<div class="sv-line">Aucune échéance dans les 30 prochains jours.</div>'}</div>
   <div class="sv-tools"><input id="svQ" type="search" placeholder="Rechercher (organisme, e-mail, info)…" value="${escapeHtml(svFilter.q)}"><select id="svSt"><option value="all">Tous les statuts</option>${SV_STATUTS.map(s=>`<option ${svFilter.st===s?'selected':''}>${s}</option>`).join('')}</select>
@@ -4494,7 +4495,12 @@ function svAdsToSuivi(){
     if(!['repérer','contacter'].includes(getState(a.id).status)) return;
     if(svAdState(a)==='close' || svCovered(a)) return;
     const k = empKey(name);
-    if(suivi.some(c => c.id===id || c.ad===a.id || (c.o && near(empKey(c.o),k))) || svFindDup(name,'',a.email)) return;
+    if(suivi.some(c => c.id===id || c.ad===a.id)) return;
+    const old = suivi.find(c => c.o && near(empKey(c.o),k)) || svFindDup(name,'',a.email);
+    if(old){ // jamais postulé : la ligne existante passe « à envoyer » avec l'annonce
+      if(!old.d && !old.ad && ['À ENVOYER','EN VEILLE','LIEN INVALIDE','À FAIRE SUR SITE'].includes(old.s) && (a.email||old.e)){ old.ad = a.id; old.e = a.email||old.e; old.s = 'À ENVOYER'; old.n = 'Candidature à envoyer suite à annonce « '+svPoste(a.poste)+' » — '+(old.n||''); n++; }
+      return;
+    }
     const lien = a.lien && a.lien!=='#' ? a.lien : '';
     suivi.push({ id, ad:a.id, n0:Math.max(0,...suivi.map(x=>x.n0||0))+1, o:name, e:a.email||'', s:a.email ? 'À ENVOYER' : 'À FAIRE SUR SITE', w:lien, d:'', d1:'', d2:'', d3:'', r1:'', r2:'', r3:'', n:'Candidature à envoyer suite à annonce « '+svPoste(a.poste)+' »'+(lien ? ' — '+lien : '') }); n++;
   });
@@ -4731,10 +4737,7 @@ function svCopyNow(text){
     const ok = document.execCommand('copy'); ta.remove(); return !!ok;
   }catch(e){ return false; }
 }
-function svOpenWeb(url){
-  const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.style.display = 'none';
-  document.body.appendChild(a); a.click(); a.remove();
-}
+function svOpenWeb(url){ window.vueSite(url); }
 function svGoSite(text, url){
   if(svCopyNow(text)) svToast('📋 Texte copié — collez-le sur le site, puis revenez cliquer sur ✅');
   else svCopyRich(text, svHtml(text)).then(ok => svToast(ok ? '📋 Texte copié — collez-le sur le site' : '⚠️ Copie impossible ici — utilisez ✉️ puis « 📋 Copier »'));
@@ -4830,6 +4833,11 @@ function svAnnOf(c, m){ const get = id => id ? (m ? m.get(id) : allListings().fi
 function svRelText(k, ann){ const m = svText(k); return ann ? { subject:m.subject, body:m.body.replace(/candidature spontanée/g,'candidature à votre offre') } : m; }
 function svTypeRow(c, k, m){ if(k>0) return 'r'+k; const ad = c.ad ? (m ? m.get(c.ad) : allListings().find(x=>x.id===c.ad)) : null; return svAnnOf(c,m) ? 'annonce' : svTypeOrg(c.o, ad); }
 function svPill(t){ const [col,lab] = svTypeInfo(t); return '<span style="display:inline-block;margin:3px 3px 0 0;padding:2px 8px;border-radius:9px;font-size:11px;font-weight:700;color:'+col+';border:1px solid '+col+';background:'+col+'22;'+(svTypeInfo(t)[2]||'')+'">'+lab+'</span>'; }
+function svAnnHtml(m){
+  const l = svList().filter(c => svStage(c)===0 && svAnnOf(c,m)), col = svTypeInfo('annonce')[0];
+  return '<div class="sv-panel" style="border-left:6px solid '+col+'"><h3>📢 Suite à annonce : mails prêts ('+l.length+')</h3>'+(l.length ? l.map(c=>'<div class="sv-line" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span><b>'+escapeHtml(c.o)+'</b><br><small>'+escapeHtml(c.e||'à déposer sur le site')+'</small></span><button class="btn secondary" data-sv="ann-mail" data-cid="'+escapeHtml(String(c.id))+'">✉️ Préparer</button></div>').join('') : '<div class="sv-line">Aucune annonce en attente d’envoi.</div>')+'</div>';
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-sv="ann-mail"]'); if(!b) return; const c = svList().find(x=>String(x.id)===b.dataset.cid); if(c) svMailRow(c,0); });
 function svOpenMail(o){
   svCtx = o;
   $id('svMailTitle').textContent = o.title; { const c = o.kind==='row' ? svList().find(x=>x.id===o.id) : null, t = o.kind==='group' ? (o.k ? 'r'+o.k : 'spont') : o.it ? svTypeAd(o.it) : c ? svTypeRow(c,o.k) : 'spont', ann = o.k>0 && (o.kind==='group' ? o.ann : !!c && svAnnOf(c)), col = svTypeInfo(ann ? 'annonce' : t)[0], lab = (ann ? 'Suite à annonce · ' : '')+svTypeInfo(t)[1], el = $id('svm-type'); el.textContent = '● '+lab; el.style.cssText = 'color:'+col+';background:'+col+'22;border-left:6px solid '+col+';border-radius:6px;padding:8px 10px;margin-bottom:8px;font-weight:700'; const isAnn = ann || t==='annonce'; if(isAnn){ el.textContent = '📢 RÉPONSE À UNE ANNONCE'+(ann ? ' · '+svTypeInfo(t)[1] : ''); el.style.cssText += ';background:'+col+';color:#fff;font-size:15px'; } $id('svMail').querySelector('.sv-box').style.border = isAnn ? '4px solid '+col : ''; $id('svMailTitle').style.borderBottom = '4px solid '+col; $id('svm-prev').style.borderLeft = '8px solid '+col; } $id('svm-to').value = o.to||''; $id('svm-bcc').value = o.bcc||''; $id('svm-sub').value = o.subject; $id('svm-body').value = svLinks(o.body); svPrev();
@@ -5274,6 +5282,42 @@ window.__radar = { svCheckLinks, svExcluded, svExclNames, svCleanNoLink, svDue, 
       navigator.serviceWorker.register('sw.js').catch(()=>{ /* pas grave — l'app fonctionne sans */ });
     });
   }
+</script>
+<style>.sv-toast{z-index:302!important}#vsite{position:fixed;inset:0;z-index:301;display:flex;flex-direction:column;background:#0f1416;color:#eef2f2;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+#vsite header{display:flex;gap:8px;align-items:center;padding:8px 10px}#vsite header b{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:14px}
+#vsite button,#vsite a.vs-b{border:1px solid #6cc3d0;color:#6cc3d0;background:none;border-radius:10px;padding:10px 12px;font-size:15px;text-decoration:none;text-align:center}
+#vsite>p{margin:0;padding:4px 12px 8px;font-size:13px;opacity:.8}#vsite .vs-c{flex:1;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch}#vsite iframe{display:block;width:100%;height:100%;border:0;background:#fff}
+#vsite .vs-f{padding:12px 14px;line-height:1.5;overflow-wrap:anywhere}#vsite .vs-c>a{display:block;margin:12px 14px}</style>
+<script>
+/* Annonces et sites d’employeurs : affichage dans l’appli */
+(()=>{
+const REFUSE=/(^|\.)(linkedin\.com|indeed\.com|hellowork\.com|francetravail\.fr|google\.(com|fr)|welcometothejungle\.com|apec\.fr|glassdoor\.(com|fr)|gouv\.fr)$/i;
+const fermer=()=>{const d=document.getElementById('vsite');if(d)d.remove();document.documentElement.style.overflow=''};
+/* mode lecture : le texte de la page s’affiche dans l’appli quand le site refuse l’intégration */
+const lire=async(u,c,bas)=>{const z=document.createElement('div');z.className='vs-f';z.textContent='Chargement de la page…';c.replaceChildren(z,bas);
+c.previousElementSibling.textContent='Mode lecture : texte de la page, affiché dans l’appli.';
+const q=/(^|\.)google\./.test(u.hostname)&&u.searchParams.get('q'),h=q?'https://html.duckduckgo.com/html/?q='+encodeURIComponent(q):u.href;
+try{const r=await fetch('https://r.jina.ai/'+h);if(!r.ok)throw 0;const t=(await r.text()).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+z.innerHTML=t.replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/\[([^\]]*)\]\((https?:\/\/[^\s)]+)[^)]*\)/g,'<a href="$2">$1</a>').replace(/^#{1,6} (.*)$/gm,'<b>$1</b>').replace(/\n{3,}/g,'\n\n').replace(/\n/g,'<br>')}
+catch(e){z.textContent='Lecture impossible pour ce site : utilisez le bouton ci-dessous.'}};
+window.vueSite=(url,carte)=>{let u;try{u=new URL(url,location.href);const g=u.searchParams.get('uddg');if(g)u=new URL(g)}catch(e){return}fermer();
+const bloque=u.protocol!=='https:'||REFUSE.test(u.hostname),d=document.createElement('div');d.id='vsite';
+d.innerHTML='<header><button type="button">← Retour</button><b></b></header><p></p><div class="vs-c"></div>';
+const ext=t=>{const a=document.createElement('a');a.className='vs-b';a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';a.setAttribute('data-ext','');a.textContent=t;return a};
+const titre=carte&&carte.querySelector('.entreprise,h2,h3,h4'),c=d.querySelector('.vs-c');
+d.querySelector('b').textContent=titre?titre.textContent:u.hostname.replace(/^www\./,'');
+d.querySelector('button').onclick=fermer;
+if(bloque){d.querySelector('p').textContent='Ce site ne se laisse pas afficher dans une autre application.';
+ if(carte){const f=carte.cloneNode(true);f.querySelectorAll('a,button,input,select,textarea').forEach(x=>x.remove());const z=document.createElement('div');z.className='vs-f';z.innerHTML=f.innerHTML.replace(/ id="[^"]*"/g,'');c.append(z)}
+ c.append(ext('Ouvrir le site ↗'))}
+else{d.querySelector('header').append(ext('↗'));d.querySelector('p').textContent='Page vide ou erreur ? Touchez « 📖 Lire ».';
+ const f=document.createElement('iframe');f.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox');f.src=u.href;c.append(f)}
+const b=document.createElement('button');b.type='button';b.textContent='📖 Lire';b.onclick=()=>lire(u,c,ext('Ouvrir le site pour postuler ↗'));d.querySelector('header').append(b);
+document.body.append(d);document.documentElement.style.overflow='hidden';if(bloque&&!carte&&u.protocol==='https:')b.onclick()};
+document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a[href]');if(!a||a.hasAttribute('data-ext')||a.hasAttribute('download')||e.ctrlKey||e.metaKey)return;
+const h=a.getAttribute('href');if(!/^https?:\/\//i.test(h)||/console\.groq\.com|jsonbin\.io|github\.com/i.test(h))return;
+e.preventDefault();window.vueSite(h,a.closest('.card,.cfa-card,article,li'))},true);
+})();
 </script>
 </body>
 </html>
