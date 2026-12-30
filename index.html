@@ -438,6 +438,14 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}button,input,select,tex
 .sv-empty{position:sticky;top:0;z-index:300;background:#2a1d0a;border-bottom:1px solid var(--amber);color:var(--text);padding:10px 12px;font-size:13px;line-height:1.55}.sv-empty .btn{margin:4px 4px 0 0}
 .scan-verrou{opacity:.45;filter:grayscale(1);pointer-events:none}.scan-fait::after{content:" ✅ fait"}
 </style>
+<script>(function(){const F=window.fetch.bind(window);let n=0,wl=null,fin=0,cache=0;const C=new Set();
+document.addEventListener('visibilitychange',()=>{if(document.hidden){cache=Date.now();return}const d=cache;if(d&&Date.now()-d>15000)setTimeout(()=>C.forEach(c=>{if(c.t0<d)c.abort()}),8000)});
+const veille=async()=>{const on=n>0||Date.now()<fin||!!(window.scanEnCours&&window.scanEnCours());try{if(on&&!wl&&navigator.wakeLock&&!document.hidden){wl=await navigator.wakeLock.request('screen');wl.addEventListener('release',()=>{wl=null})}else if(!on&&wl){await wl.release();wl=null}}catch(e){}};
+window.fetch=function(u,o){if(!String(u).includes('api.groq.com'))return F(u,o);n++;veille();const c=new AbortController(),t=setTimeout(()=>c.abort(),90000);c.t0=Date.now();C.add(c);if(o&&o.signal)o.signal.addEventListener('abort',()=>c.abort());
+return F(u,{...o,signal:c.signal}).catch(e=>{if(e.name==='AbortError')throw new TypeError('Load failed');throw e}).finally(()=>{clearTimeout(t);C.delete(c);n--;fin=Date.now()+20000})};
+const B={scanNow:'scanNow',empGo:'empGo',targeted:'scanNowBtn',wide:'scanWideBtn',ent:'scanEmployersBtn'};
+setInterval(()=>{veille();for(const k in B){const b=document.getElementById(B[k]);let t=0;try{t=+localStorage.getItem('hr_'+k)||0}catch(e){}if(b&&t)b.dataset.h='Réussi le '+new Date(t).toLocaleString('fr-FR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}},2000)})();</script>
+<style>button[data-h]:not(.scan-fait)::after{content:attr(data-h);display:block;font-size:11px;font-weight:400}button[data-h].scan-fait::after{content:" ✅ fait\A " attr(data-h);white-space:pre-line}</style>
 </head>
 <body>
 <div class="wrap">
@@ -712,7 +720,7 @@ function tourLu(){ try{ const v = JSON.parse(localStorage.getItem('sio_scan_tour
 /* tour complet : « ✅ fait » affiché 6 s sur tous, puis retour à « pas fait » pour rescanner */
 function tourEntManuel(){ try{ return localStorage.getItem('sio_tour_ent')===todayISO(); }catch(e){ return false; } }
 function tourAfficher(){ const f = tourLu(), tout = Date.now() < (window.tourFin||0); Object.keys(TOUR).forEach(k=>{ const b = document.getElementById(TOUR[k][0]); if(b){ b.classList.toggle('scan-fait', tout||f.includes(k)); b.classList.toggle('scan-verrou', !tout && f.includes(k)); b.setAttribute('aria-disabled', !tout && f.includes(k)); } }); }
-function tourValider(k){ let f = tourLu(); if((window.tourPrec||[]).includes(k)) return;   /* reprise auto d’un tour déjà bouclé : ne coche rien */
+function tourValider(k){ try{localStorage.setItem('hr_'+k,Date.now())}catch(e){}let f = tourLu(); if((window.tourPrec||[]).includes(k)) return;   /* reprise auto d’un tour déjà bouclé : ne coche rien */
   if(!f.includes(k)) f.push(k);
   if(window.tourChaine) window.tourChaine.suivant = true;
   if(f.length >= Object.keys(TOUR).length){ window.tourPrec = f; f = []; window.tourChaine = null; window.tourFin = Date.now()+6000; setTimeout(tourAfficher, 6100); setTimeout(()=>{ try{ svToast('✅ Tous les scans sont faits : nouveau tour.'); }catch(e){} }, 300); }
@@ -2867,7 +2875,7 @@ function allListings(){
       if(auto && stopErr.message==='BAD_KEY'){ statusEl.className='scan-status err'; statusEl.textContent=msg+' 🔑 Clé Groq refusée : corrige-la via « Clé API ».'; }
       else if(['BAD_KEY','PAYLOAD_TOO_LARGE','RATE_LIMIT'].includes(stopErr.message)){ handleGroqError(stopErr, statusEl, 'scan entreprises'); statusEl.textContent=msg+' '+statusEl.textContent; if(svEntResume) statusEl.textContent+=` 🔁 Le scan entreprises reprendra tout seul à la recherche ${cyc.done+1}/${MAX_PASSES} à la fin du compte à rebours (garde cette page ouverte).`; }
       else { statusEl.className='scan-status err'; statusEl.textContent=msg+' ⚠️ Interrompu ('+(stopErr.message||'erreur inconnue')+').'; }
-      if(st.returned>0 && (!auto || window.tourEnt || tourEntManuel())) tourValider('ent');
+      
       return;
     }
     const fullDone = (from0+st.passes) >= MAX_PASSES, anomaly = (ret0+st.returned)===0 && !st.added;   // rouge seulement si AUCUNE recherche n'a rien rendu de lisible
@@ -2876,7 +2884,7 @@ function allListings(){
     svEntCycleSet(null); svEntResume=false; svEntResumeCount=0; try{ localStorage.setItem('sio_scan_ent_auto_last', today); }catch(e){}
     statusEl.className='scan-status '+(anomaly ? 'err' : 'ok'); statusEl.textContent=msg;
     svEntScanOk = true;
-    if(st.passes>0 && (ret0+st.returned)>0 && (!auto || window.tourEnt || tourEntManuel())){ window.tourEnt = false; tourValider('ent'); }
+    if(!stopErr && st.passes>0 && (ret0+st.returned)>0 && (!auto || window.tourEnt || tourEntManuel())){ window.tourEnt = false; tourValider('ent'); }
     if(auto && st.added) svToast('🏢 Veille automatique : '+st.added+' entreprise(s) ajoutée(s) au suivi');
   }
 
@@ -3005,6 +3013,7 @@ function allListings(){
     try{
       for(let gi=0; gi<items.length; gi++){
         const g = items[gi];
+        pendingScanGroups[mode]=[...new Set([...stillPending,...items.slice(gi).map(x=>x.label)])]; saveScanResume();
         const displayPos = fullGroups.findIndex(x=>x.label===g.label) + 1; // position réelle dans le cycle de scan (même en reprise partielle), pour un affichage cohérent avec le message final
         btn.textContent = (mode === 'wide' ? '🌐 ' : '🔎 ') + `Recherche ${displayPos}/${fullGroups.length} (${g.label}${g.sub ? ' › ' + g.sub : ''})…`;
         const uKey = g.sub ? g.label+'|'+g.sub : g.label; // clé de suivi de cette recherche (échecs / abandon)
@@ -3159,7 +3168,7 @@ function allListings(){
       const autoDoneTxt = (isAuto && succeededGroups >= fullGroups.length) ? ` Scan complet ${succeededGroups}/${fullGroups.length} après reprise automatique.` : '';
       // Sources abandonnées pour ce cycle (échecs répétés) : le scan peut ainsi se terminer, mais on le dit clairement.
       const skippedList = [...new Set([...skippedUnits].filter(k=>fullGroups.some(g=>k.startsWith(g.label+'|'))).map(k=>{ const i = k.indexOf('|'); return k.slice(i+1)==='*' ? k.slice(0,i) : k.slice(i+1); }))];
-      if(succeededCount>0) tourValider(mode);   // une recherche aboutie suffit
+      if(!pendingScanGroups[mode] && (succeededCount>0||alreadyDoneCount>0)) tourValider(mode);   // une recherche aboutie suffit
     const skipTxt = skippedList.length ? ` ⚠️ ${skippedList.length>1 ? skippedList.length+' sources ignorées' : '1 source ignorée'} après échecs répétés (${skippedList.join(', ')}) — ${skippedList.length>1?'retentées':'retentée'} au prochain scan.` : '';
 
       if(cumulativeAdded > 0){
@@ -3972,6 +3981,11 @@ tourAfficher();
 document.getElementById('scanNowBtn').addEventListener('click', ()=>tourLancer('targeted', ()=>scanLive('targeted')));
     document.getElementById('scanWideBtn').addEventListener('click', ()=>tourLancer('wide', ()=>scanLive('wide')));
     document.getElementById('scanEmployersBtn').addEventListener('click', ()=>tourLancer('ent', ()=>scanPotentialEmployers()));
+    let repriseA=0; const reprendre=async()=>{ if(document.hidden||navigator.webdriver||Date.now()-repriseA<60000) return; await scanResumeReady;
+      if(autoResume.mode||scanCooldownUntil>Date.now()||['scanNowBtn','scanWideBtn','scanEmployersBtn'].some(id=>document.getElementById(id).disabled)) return;
+      const m=['targeted','wide'].find(k=>pendingScanGroups[k]), e=!m&&svEntCycle().done>0; if((!m&&!e)||(window.repN=(window.repN||0))>=6) return; window.repN++; repriseA=Date.now(); m?scanLive(m):scanPotentialEmployers(); };
+    document.addEventListener('visibilitychange',()=>setTimeout(reprendre,3000)); setTimeout(reprendre,5000); setInterval(reprendre,15000);
+window.scanEnCours=()=>['scanNowBtn','scanWideBtn','scanEmployersBtn'].some(id=>{ const b=document.getElementById(id); return b && b.disabled; }) && !(scanCooldownUntil-Date.now()>300000);
     document.getElementById('verifyBtn').addEventListener('click', verifySavedListings);
     document.getElementById('scanAutoCancelBtn').addEventListener('click', cancelAutoResume);
     document.getElementById('exportBtn').addEventListener('click', exportCsv);
