@@ -714,7 +714,8 @@ function tourEntManuel(){ try{ return localStorage.getItem('sio_tour_ent')===tod
 function tourAfficher(){ const f = tourLu(), tout = Date.now() < (window.tourFin||0); Object.keys(TOUR).forEach(k=>{ const b = document.getElementById(TOUR[k][0]); if(b){ b.classList.toggle('scan-fait', tout||f.includes(k)); b.classList.toggle('scan-verrou', !tout && f.includes(k)); b.setAttribute('aria-disabled', !tout && f.includes(k)); } }); }
 function tourValider(k){ let f = tourLu(); if((window.tourPrec||[]).includes(k)) return;   /* reprise auto d’un tour déjà bouclé : ne coche rien */
   if(!f.includes(k)) f.push(k);
-  if(f.length >= Object.keys(TOUR).length){ window.tourPrec = f; f = []; window.tourFin = Date.now()+6000; setTimeout(tourAfficher, 6100); setTimeout(()=>{ try{ svToast('✅ Tous les scans sont faits : nouveau tour.'); }catch(e){} }, 300); }
+  if(window.tourChaine) window.tourChaine.suivant = true;
+  if(f.length >= Object.keys(TOUR).length){ window.tourPrec = f; f = []; window.tourChaine = null; window.tourFin = Date.now()+6000; setTimeout(tourAfficher, 6100); setTimeout(()=>{ try{ svToast('✅ Tous les scans sont faits : nouveau tour.'); }catch(e){} }, 300); }
   try{ localStorage.setItem('sio_scan_tour', JSON.stringify({d:todayISO(), f})); if(k==='ent') localStorage.removeItem('sio_tour_ent'); }catch(e){} tourAfficher(); }
 
 
@@ -3960,6 +3961,12 @@ Réponds uniquement en JSON, tableau d'objets avec EXACTEMENT les clés : id (re
 
     /* Tour de rôle : un scan manuel réussi reste bloqué tant que les deux autres ne sont pas faits (veille silencieuse non concernée) */
 document.addEventListener('visibilitychange', ()=>tourAfficher());
+    /* Enchaînement : après un clic, le scan suivant part seul dès que le précédent est « fait » et terminé */
+    document.addEventListener('click', e=>{ if(e.isTrusted && e.target.closest('#scanNowBtn,#scanWideBtn,#scanEmployersBtn')) window.tourChaine = { suivant:false }; }, true);
+    setInterval(()=>{ const c = window.tourChaine; if(!c || !c.suivant || document.hidden) return;
+      if(scanCooldownUntil > Date.now() || autoResume.mode || ['scanNowBtn','scanWideBtn','scanEmployersBtn','verifyBtn'].some(id=>{ const b=document.getElementById(id); return b && b.disabled; })) return;  // scan ou reprise en cours
+      const f = tourLu(), k = Object.keys(TOUR).find(x=>!f.includes(x)); if(!k) return;
+      c.suivant = false; try{ svToast('▶️ Scan suivant lancé automatiquement : '+TOUR[k][1]); }catch(e){} document.getElementById(TOUR[k][0]).click(); }, 3000);
 function tourLancer(k, lancer){ const f = tourLu(); if(f.includes(k)){ const st = document.getElementById('scanStatus'); st.className = 'scan-status err'; st.textContent = '🔒 Scan '+TOUR[k][1]+' déjà fait. Lancez d’abord : '+Object.keys(TOUR).filter(x=>!f.includes(x)).map(x=>TOUR[x][1]).join(' et ')+'.'; return; } window.tourPrec = (window.tourPrec||[]).filter(x=>x!==k); if(k==='ent'){ window.tourEnt = true; try{ localStorage.setItem('sio_tour_ent', todayISO()); }catch(e){} } lancer(); }
 tourAfficher();
 document.getElementById('scanNowBtn').addEventListener('click', ()=>tourLancer('targeted', ()=>scanLive('targeted')));
