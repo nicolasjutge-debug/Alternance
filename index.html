@@ -2796,7 +2796,7 @@ function allListings(){
     const MAX_PASSES=SV_ENT_MAX, TARGET_NEW=4, today=todayISO();
     const st={ passes:0, returned:0, added:0, withMail:0, skipped:[], invalid:0, mailDropped:0, empty:0, partial:0 }, seen=[];
     let stopErr=null, ai=svScanAngle(), next=0;
-    const cyc=svEntCycle(), from0=cyc.done, added0=cyc.added||0, ret0=cyc.returned||0;
+    const cycP=svEntCycle(), cyc=(cycP.added||0)>=TARGET_NEW ? svEntFresh() : cycP, from0=cyc.done, added0=cyc.added||0, ret0=cyc.returned||0;
     const donePass = p => { cyc.done=p; svEntCycleSet({ day:today, done:p, added:added0+st.added, returned:ret0+st.returned }); };
     try{
       ensureSuivi(); svReadDown = 0;
@@ -2867,7 +2867,7 @@ function allListings(){
       if(auto && stopErr.message==='BAD_KEY'){ statusEl.className='scan-status err'; statusEl.textContent=msg+' 🔑 Clé Groq refusée : corrige-la via « Clé API ».'; }
       else if(['BAD_KEY','PAYLOAD_TOO_LARGE','RATE_LIMIT'].includes(stopErr.message)){ handleGroqError(stopErr, statusEl, 'scan entreprises'); statusEl.textContent=msg+' '+statusEl.textContent; if(svEntResume) statusEl.textContent+=` 🔁 Le scan entreprises reprendra tout seul à la recherche ${cyc.done+1}/${MAX_PASSES} à la fin du compte à rebours (garde cette page ouverte).`; }
       else { statusEl.className='scan-status err'; statusEl.textContent=msg+' ⚠️ Interrompu ('+(stopErr.message||'erreur inconnue')+').'; }
-      if(((ret0+st.returned)>0 || st.added) && (!auto || window.tourEnt || tourEntManuel())) tourValider('ent');
+      if(st.returned>0 && (!auto || window.tourEnt || tourEntManuel())) tourValider('ent');
       return;
     }
     const fullDone = (from0+st.passes) >= MAX_PASSES, anomaly = (ret0+st.returned)===0 && !st.added;   // rouge seulement si AUCUNE recherche n'a rien rendu de lisible
@@ -2876,7 +2876,7 @@ function allListings(){
     svEntCycleSet(null); svEntResume=false; svEntResumeCount=0; try{ localStorage.setItem('sio_scan_ent_auto_last', today); }catch(e){}
     statusEl.className='scan-status '+(anomaly ? 'err' : 'ok'); statusEl.textContent=msg;
     svEntScanOk = true;
-    if(!anomaly && (!auto || window.tourEnt || tourEntManuel())){ window.tourEnt = false; tourValider('ent'); }
+    if(st.passes>0 && (ret0+st.returned)>0 && (!auto || window.tourEnt || tourEntManuel())){ window.tourEnt = false; tourValider('ent'); }
     if(auto && st.added) svToast('🏢 Veille automatique : '+st.added+' entreprise(s) ajoutée(s) au suivi');
   }
 
@@ -3159,7 +3159,7 @@ function allListings(){
       const autoDoneTxt = (isAuto && succeededGroups >= fullGroups.length) ? ` Scan complet ${succeededGroups}/${fullGroups.length} après reprise automatique.` : '';
       // Sources abandonnées pour ce cycle (échecs répétés) : le scan peut ainsi se terminer, mais on le dit clairement.
       const skippedList = [...new Set([...skippedUnits].filter(k=>fullGroups.some(g=>k.startsWith(g.label+'|'))).map(k=>{ const i = k.indexOf('|'); return k.slice(i+1)==='*' ? k.slice(0,i) : k.slice(i+1); }))];
-      if(succeededGroups > 0) tourValider(mode);   // une recherche aboutie suffit
+      if(succeededCount>0) tourValider(mode);   // une recherche aboutie suffit
     const skipTxt = skippedList.length ? ` ⚠️ ${skippedList.length>1 ? skippedList.length+' sources ignorées' : '1 source ignorée'} après échecs répétés (${skippedList.join(', ')}) — ${skippedList.length>1?'retentées':'retentée'} au prochain scan.` : '';
 
       if(cumulativeAdded > 0){
